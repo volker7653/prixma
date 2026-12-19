@@ -404,7 +404,9 @@ const tableHTML = (cols, rows, empty) => rows.length ? `<div class="tw"><table><
 /* ============ cálculos ============ */
 const qty = l => (num(l.cant) > 0 ? num(l.cant) : 1);
 const usable = l => !!(String(l.desc || '').trim() || l.pid || num(l.precio) > 0);
-const calc = (L, modo) => { let sub = 0, itb = 0; const inc = false; L.forEach(l => { const b = r2(qty(l) * num(l.precio)); if (inc) { const it = r2(b - b / (1 + num(l.itbms) / 100)); itb += it; sub += b - it; } else { sub += b; itb += r2(b * num(l.itbms) / 100); } }); sub = r2(sub); itb = r2(itb); return { subtotal: sub, itbms: itb, total: r2(sub + itb) }; };
+const pctOf = d => { const o = num(d && d.descOtro); const p = o > 0 ? o : num(d && d.descSel); return Math.max(0, Math.min(90, p || 0)); };
+const descBase = p => ({ descSel: p === 5 || p === 10 ? String(p) : '', descOtro: p > 0 && p !== 5 && p !== 10 ? p : '' });
+const calc = (L, modo, pct) => { let sub = 0, itb = 0, br = 0; const k = 1 - num(pct) / 100; L.forEach(l => { const b = r2(qty(l) * num(l.precio)); br += b; const bd = pct > 0 ? r2(b * k) : b; sub += bd; itb += r2(bd * num(l.itbms) / 100); }); sub = r2(sub); itb = r2(itb); return { subtotal: sub, itbms: itb, total: r2(sub + itb), descuento: r2(br - sub), bruto: r2(br) }; };
 const MODOS = [['mas', 'Precio sin ITBMS: se suma aparte'], ['desglose', 'Precio final: el sistema desglosa el ITBMS'], ['global', 'Precio final: ITBMS incluido, mostrado global al pie'], ['oculto', 'Precio final: ITBMS incluido y oculto']];
 const cliSnap = id => { if (!id) return { nombre: 'Consumidor final' }; const c = Store.col('clientes')[id]; if (!c) return { nombre: 'Cliente eliminado' }; return { id, codigo: c.codigo, nombre: c.nombre, cedula: c.cedula || '', ruc: c.ruc || '', dv: c.dv || '', ubicacion: c.ubicacion || '', telefono: c.telefono || '', contacto: c.contacto || '' }; };
 const cliIds = c => [c.cedula && 'Céd. ' + c.cedula, c.ruc && 'RUC ' + c.ruc + (c.dv ? '-DV ' + c.dv : '')].filter(Boolean).join(' · ');
@@ -461,7 +463,15 @@ function lineRow(l, i, kind) {
   <td><button type="button" class="ic" data-act="delLine" data-i="${i}" aria-label="Quitar línea">×</button></td></tr>`;
 }
 function linesHTML() { const ed = S.editor; return `<div class="tw"><table style="min-width:780px"><thead><tr><th>Producto</th><th>Descripción</th><th class="n">Cant.</th><th class="n">${ed.kind === 'compra' ? 'Costo unit.' : 'Precio unit.'}</th><th>ITBMS</th><th class="n">Importe</th><th></th></tr></thead><tbody>${ed.doc.lineas.map((l, i) => lineRow(l, i, ed.kind)).join('')}</tbody></table></div>`; }
-function totHTML() { const t = calc(S.editor.doc.lineas, S.editor.doc.modoPrecio); return `${S.editor.doc.modoPrecio && S.editor.doc.modoPrecio !== 'mas' ? '<div class="muted small">Los precios son finales: el ITBMS ya está incluido. Aquí se muestra el desglose interno.</div>' : ''}<div>Subtotal<span>${money(t.subtotal)}</span></div><div>ITBMS<span>${money(t.itbms)}</span></div><div class="g">Total<span>${money(t.total)}</span></div>`; }
+function totHTML() { const d = S.editor.doc, p = pctOf(d), t = calc(d.lineas.filter(usable), null, p); return `<div>Subtotal<span>${money(t.bruto)}</span></div>${t.descuento > 0 ? `<div>Descuento ${p}%<span>-${money(t.descuento)}</span></div>` : ''}<div>ITBMS<span>${money(t.itbms)}</span></div><div class="g">Total<span>${money(t.total)}</span></div>`; }
+function refreshTot() { const tt = $('#tot'); if (tt) tt.innerHTML = totHTML(); const f = $('#d_totfinal'); if (f && document.activeElement !== f) { const d = S.editor.doc; f.value = calc(d.lineas.filter(usable), null, pctOf(d)).total.toFixed(2); } }
+function applyTotal(T) {
+  const d = S.editor.doc, p = pctOf(d), L = d.lineas.filter(usable); if (!(T >= 0) || !L.length) return;
+  const cur = calc(L, null, p).total;
+  if (cur > 0) { const f = T / cur; L.forEach(l => { l.precio = Math.round(num(l.precio) * f * 1e6) / 1e6; }); }
+  else if (L.length === 1) { const l = L[0]; l.precio = Math.round(T / (1 + num(l.itbms) / 100) / (1 - p / 100) / qty(l) * 1e6) / 1e6; }
+  $('#lines').innerHTML = linesHTML(); refreshTot();
+}
 function editorHTML() {
   const ed = S.editor, d = ed.doc, k = ed.kind;
   const title = k === 'factura' ? (ed.id ? 'Editar factura en proceso ' + (Store.col('facturas')[ed.id] || {}).numero : 'Nueva factura') : k === 'cotizacion' ? (ed.id ? 'Editar cotización' : 'Nueva cotización') : 'Nueva compra';
@@ -484,10 +494,11 @@ function editorHTML() {
   return `${head(title, d.cotizacionId ? 'Creada desde una cotización' : '', `<button type="button" class="btn" data-act="edCancel">Cancelar</button><button type="button" class="btn pri" id="emitBtn" data-act="edSave">${k === 'factura' ? (ed.id ? 'Guardar cambios' : 'Emitir factura') : 'Guardar'}</button>`)}${k === 'factura' ? `<p class="note small" style="margin:0 0 10px">Mientras la etapa sea «En proceso de producción» puedes modificar la factura. Al pasarla a «Lista para cobrar» o «Sin etapa» queda final: solo se corrige con una nota de crédito.</p>` : ''}
   <div class="card" style="display:flex;flex-direction:column;gap:14px">${top}${k !== 'compra' ? `<div class="grid"><label class="f"><span>A nombre de / Atención (opcional)</span><input data-k="atencion" id="d_atencion" value="${esc(d.atencion || '')}" placeholder="Déjalo vacío para no mostrar ningún nombre"></label><label class="f wide"><span>Descripción del trabajo (opcional)</span><textarea data-k="descripcion" id="d_descripcion" rows="2" placeholder="Texto único que aparece en el documento, antes del detalle">${esc(d.descripcion || '')}</textarea></label></div>` : ''}
   <div id="lines">${linesHTML()}</div><div><button type="button" class="btn sm" data-act="addLine">+ Agregar línea</button></div>
+  ${k !== 'compra' ? `<div class="grid"><div class="f"><span>Descuento</span><select data-k="descSel" id="d_descsel"><option value="">Sin descuento</option><option value="5" ${d.descSel === '5' ? 'selected' : ''}>5 %</option><option value="10" ${d.descSel === '10' ? 'selected' : ''}>10 %</option></select></div><div class="f"><span>Otro descuento (%)</span><input type="number" min="0" max="90" step="any" data-k="descOtro" id="d_descotro" value="${d.descOtro || ''}" placeholder="0"></div><div class="f"><span>Total final con ITBMS (edítalo y se ajusta el precio)</span><input type="number" min="0" step="0.01" data-k="totalFinal" id="d_totfinal" value="${calc(d.lineas.filter(usable), null, pctOf(d)).total.toFixed(2)}"></div></div>` : ''}
   <div class="f"><span>Notas</span><textarea data-k="notas" id="d_notas" rows="2">${esc(d.notas)}</textarea></div>
   <div class="tot" id="tot">${totHTML()}</div></div>`;
 }
-function edSet(t) {
+function edSet(t, ev) {
   const ed = S.editor; if (!ed) return; const k = t.dataset.k; const d = ed.doc;
   if (k.startsWith('l.')) {
     const i = +t.dataset.i, f = k.slice(2), l = d.lineas[i]; if (!l) return;
@@ -495,12 +506,14 @@ function edSet(t) {
     if (f === 'pid') {
       l.pid = t.value; const p = Store.col('productos')[t.value];
       if (p) { l.codigo = p.codigo; l.desc = p.nombre; l.precio = ed.kind === 'compra' ? (p.costo || 0) : (p.precio || 0); l.itbms = p.itbms != null ? p.itbms : cfg().itbms; } else { l.codigo = ''; }
-      $('#lines').innerHTML = linesHTML(); $('#tot').innerHTML = totHTML(); return;
+      $('#lines').innerHTML = linesHTML(); refreshTot(); return;
     }
     if (f === 'desc') l.desc = t.value; else l[f] = num(t.value);
-    const lt = $('#lt_' + i); if (lt) lt.textContent = money(qty(l) * num(l.precio)); $('#tot').innerHTML = totHTML(); return;
+    const lt = $('#lt_' + i); if (lt) lt.textContent = money(qty(l) * num(l.precio)); refreshTot(); return;
   }
+  if (k === 'totalFinal') { if (ev && ev.type === 'change') applyTotal(num(t.value)); return; }
   d[k] = (k === 'validez') ? num(t.value) : t.value;
+  if (k === 'descSel' || k === 'descOtro') { refreshTot(); return; }
   if (k === 'modoPrecio') { const tt = $('#tot'); if (tt) tt.innerHTML = totHTML(); }
   if (k === 'clienteId') { const c0 = Store.col('clientes')[t.value]; d.atencion = c0 && c0.contacto ? c0.contacto : ''; const ia = $('#d_atencion'); if (ia) ia.value = d.atencion; }
 }
@@ -530,13 +543,13 @@ async function edSave() {
   const err = validateDoc(d, kind); if (err) return toast(err, 'bad');
   S.busy = true; const btn = $('#emitBtn'); if (btn) btn.disabled = true;
   try {
-    const c = cfg(); const lineas = cleanLines(d); const t = calc(lineas, d.modoPrecio); const user = S.user.usuario;
+    const c = cfg(); const lineas = cleanLines(d); const dpct = pctOf(d); const t = calc(lineas, null, dpct); const user = S.user.usuario;
     if (kind === 'factura' && ed.id) {
       const old = Store.col('facturas')[ed.id]; if (!old || old.etapa !== 'produccion' || vals('notas').some(n => n.facturaNumero === old.numero)) throw new Error('Esta factura ya es final y no se puede modificar. Usa una nota de crédito.');
       lineas.forEach(l => { const p = Store.col('productos')[l.pid]; if (p && p.tipo !== 'servicio') l.costo = p.costo || 0; });
       const o = cl(old), ab = abonado(o); if (ab > 0 && t.total + 0.004 < ab) throw new Error(`El total no puede ser menor que lo ya abonado (${money(ab)}).`);
       const cobrada = old.estadoPago === 'pagada' && old.fechaCobro && !ab;
-      Object.assign(o, { fecha: d.fecha, clienteId: d.clienteId || '', cli: cliSnap(d.clienteId), lineas, subtotal: t.subtotal, itbms: t.itbms, total: t.total, formaPago: cobrada ? old.formaPago : d.formaPago, atencion: (d.atencion || '').trim(), descripcion: (d.descripcion || '').trim(), etapa: d.etapa || '', notas: d.notas || '', modoPrecio: 'mas', editadaTs: Date.now(), editadaPor: user });
+      Object.assign(o, { fecha: d.fecha, clienteId: d.clienteId || '', cli: cliSnap(d.clienteId), lineas, subtotal: t.subtotal, itbms: t.itbms, total: t.total, descPct: dpct, descuento: t.descuento, formaPago: cobrada ? old.formaPago : d.formaPago, atencion: (d.atencion || '').trim(), descripcion: (d.descripcion || '').trim(), etapa: d.etapa || '', notas: d.notas || '', modoPrecio: 'mas', editadaTs: Date.now(), editadaPor: user });
       if ((d.clienteId || '') !== (old.clienteId || '')) o.nCliente = d.clienteId ? await Store.nextNum('cli_' + d.clienteId + '_FAC') : null;
       if (!cobrada) { if (ab > 0 || o.formaPago === 'credito') { if (ab > 0 && r2(o.total - ab) <= 0.004) { o.estadoPago = 'pagada'; o.fechaCobro = o.fechaCobro || d.fecha; } else { o.estadoPago = 'pendiente'; o.fechaCobro = ''; } } else { o.estadoPago = 'pagada'; delete o.fechaCobro; } }
       const q0 = {}, q1 = {}; old.lineas.forEach(l => { if (l.pid) q0[l.pid] = r3((q0[l.pid] || 0) + l.cant); }); lineas.forEach(l => { if (l.pid) q1[l.pid] = r3((q1[l.pid] || 0) + l.cant); });
@@ -547,7 +560,7 @@ async function edSave() {
       const n = await Store.nextNum('FAC'); const numero = c.pFac + pad(n);
       const nCli = d.clienteId ? await Store.nextNum('cli_' + d.clienteId + '_FAC') : null;
       lineas.forEach(l => { const p = Store.col('productos')[l.pid]; if (p && p.tipo !== 'servicio') l.costo = p.costo || 0; }); const id = uid(); const credito = d.formaPago === 'credito'; const ab = Math.min(r2(num(d.abono)), t.total);
-      const doc = { numero, nCliente: nCli, clienteId: d.clienteId || '', cli: cliSnap(d.clienteId), fecha: d.fecha, ts: Date.now(), lineas, subtotal: t.subtotal, itbms: t.itbms, total: t.total, formaPago: d.formaPago, estadoPago: (credito || (ab > 0 && ab < t.total)) ? 'pendiente' : 'pagada', abonos: ab > 0 && (credito || ab < t.total) ? [{ fecha: d.fecha, monto: ab, metodo: d.formaPago, ts: Date.now(), usuario: user }] : [], atencion: (d.atencion || '').trim(), descripcion: (d.descripcion || '').trim(), etapa: d.etapa || '', modoPrecio: 'mas', notas: d.notas || '', devuelto: {}, usuario: user, cotizacionId: d.cotizacionId || '' };
+      const doc = { numero, nCliente: nCli, clienteId: d.clienteId || '', cli: cliSnap(d.clienteId), fecha: d.fecha, ts: Date.now(), lineas, subtotal: t.subtotal, itbms: t.itbms, total: t.total, descPct: dpct, descuento: t.descuento, formaPago: d.formaPago, estadoPago: (credito || (ab > 0 && ab < t.total)) ? 'pendiente' : 'pagada', abonos: ab > 0 && (credito || ab < t.total) ? [{ fecha: d.fecha, monto: ab, metodo: d.formaPago, ts: Date.now(), usuario: user }] : [], atencion: (d.atencion || '').trim(), descripcion: (d.descripcion || '').trim(), etapa: d.etapa || '', modoPrecio: 'mas', notas: d.notas || '', devuelto: {}, usuario: user, cotizacionId: d.cotizacionId || '' };
       if (doc.estadoPago === 'pagada' && credito) doc.fechaCobro = d.fecha;
       await Store.put('facturas', id, doc);
       for (const l of lineas) if (l.pid) await moveStock(l.pid, -l.cant, 'venta', numero, '');
@@ -555,10 +568,10 @@ async function edSave() {
       toast(`Factura ${numero} emitida`); S.editor = null; S.view = 'facturas'; S.stale = false; render(); viewDoc('factura', id); autoArchive('factura', id);
     } else if (kind === 'cotizacion') {
       const id = ed.id || uid(); let doc;
-      if (ed.id) { doc = cl(Store.col('cotizaciones')[ed.id]); Object.assign(doc, { modoPrecio: 'mas', clienteId: d.clienteId || '', cli: cliSnap(d.clienteId), fecha: d.fecha, lineas, subtotal: t.subtotal, itbms: t.itbms, total: t.total, validez: d.validez, atencion: (d.atencion || '').trim(), descripcion: (d.descripcion || '').trim(), notas: d.notas || '' }); }
+      if (ed.id) { doc = cl(Store.col('cotizaciones')[ed.id]); Object.assign(doc, { modoPrecio: 'mas', descPct: dpct, descuento: t.descuento, clienteId: d.clienteId || '', cli: cliSnap(d.clienteId), fecha: d.fecha, lineas, subtotal: t.subtotal, itbms: t.itbms, total: t.total, validez: d.validez, atencion: (d.atencion || '').trim(), descripcion: (d.descripcion || '').trim(), notas: d.notas || '' }); }
       else {
         const n = await Store.nextNum('COT'); const nCli = d.clienteId ? await Store.nextNum('cli_' + d.clienteId + '_COT') : null;
-        doc = { numero: c.pCot + pad(n), nCliente: nCli, clienteId: d.clienteId || '', cli: cliSnap(d.clienteId), fecha: d.fecha, ts: Date.now(), lineas, subtotal: t.subtotal, itbms: t.itbms, total: t.total, validez: d.validez, atencion: (d.atencion || '').trim(), descripcion: (d.descripcion || '').trim(), notas: d.notas || '', modoPrecio: 'mas', estado: 'pendiente', usuario: user };
+        doc = { numero: c.pCot + pad(n), nCliente: nCli, clienteId: d.clienteId || '', cli: cliSnap(d.clienteId), fecha: d.fecha, ts: Date.now(), lineas, subtotal: t.subtotal, itbms: t.itbms, total: t.total, descPct: dpct, descuento: t.descuento, validez: d.validez, atencion: (d.atencion || '').trim(), descripcion: (d.descripcion || '').trim(), notas: d.notas || '', modoPrecio: 'mas', estado: 'pendiente', usuario: user };
       }
       await Store.put('cotizaciones', id, doc); toast(`Cotización ${doc.numero} guardada`); S.editor = null; S.view = 'cotizaciones'; S.stale = false; render(); if (!ed.id) { viewDoc('cotizacion', id); autoArchive('cotizacion', id); }
     } else {
@@ -586,7 +599,7 @@ function docHTML(kind, d) {
   <div style="margin:6px 0;color:#3a3f52">${d.nCliente ? `${TIT[kind]} n.º ${d.nCliente} de este cliente · ` : ''}${extra}</div>
   ${d.descripcion ? `<div class="box" style="white-space:pre-wrap"><b>Descripción del trabajo</b><br>${esc(d.descripcion)}</div>` : ''}
   <table><thead><tr><th class="n">Cant.</th><th>Descripción</th><th class="n">P. unit.${dg ? ' (con ITBMS)' : ''}</th>${fin ? '' : '<th class="n">ITBMS</th>'}<th class="n">Importe${dg ? ' (con ITBMS)' : ''}</th></tr></thead><tbody>${rows}</tbody></table>
-  <div class="tt">${fin ? '' : `<div>Subtotal<span>${sign < 0 ? '-' : ''}${money(d.subtotal)}</span></div><div>ITBMS<span>${sign < 0 ? '-' : ''}${money(d.itbms)}</span></div>`}<div class="g">Total<span>${sign < 0 ? '-' : ''}${money(d.total)}</span></div>${modo === 'global' ? `<div class="muted small">Incluye ITBMS<span>${sign < 0 ? '-' : ''}${money(d.itbms)}</span></div>` : ''}<div class="g" style="display:none">Total<span>${sign < 0 ? '-' : ''}${money(d.total)}</span></div>${d.devolver > 0 ? `<div>Devolución de dinero al cliente<span>${money(d.devolver)}</span></div>` : ''}${(d.abonos || []).length ? `<div>Abonado<span>${money(abonado(d))}</span></div><div class="g">Saldo pendiente<span>${money(saldoF(d))}</span></div>` : ''}</div>${(d.abonos || []).length ? `<div class="foot"><b>Abonos:</b> ${d.abonos.map(a => fmtDate(a.fecha) + ' ' + money(a.monto)).join(' · ')}</div>` : ''}
+  <div class="tt">${fin ? '' : `<div>Subtotal<span>${sign < 0 ? '-' : ''}${money(d.subtotal + (d.descuento || 0))}</span></div>${d.descuento > 0 ? `<div>Descuento ${d.descPct}%<span>${sign < 0 ? '' : '-'}${money(d.descuento)}</span></div>` : ''}<div>ITBMS<span>${sign < 0 ? '-' : ''}${money(d.itbms)}</span></div>`}<div class="g">Total<span>${sign < 0 ? '-' : ''}${money(d.total)}</span></div>${modo === 'global' ? `<div class="muted small">Incluye ITBMS<span>${sign < 0 ? '-' : ''}${money(d.itbms)}</span></div>` : ''}<div class="g" style="display:none">Total<span>${sign < 0 ? '-' : ''}${money(d.total)}</span></div>${d.devolver > 0 ? `<div>Devolución de dinero al cliente<span>${money(d.devolver)}</span></div>` : ''}${(d.abonos || []).length ? `<div>Abonado<span>${money(abonado(d))}</span></div><div class="g">Saldo pendiente<span>${money(saldoF(d))}</span></div>` : ''}</div>${(d.abonos || []).length ? `<div class="foot"><b>Abonos:</b> ${d.abonos.map(a => fmtDate(a.fecha) + ' ' + money(a.monto)).join(' · ')}</div>` : ''}
   ${d.notas ? `<div class="foot"><b>Notas:</b> ${esc(d.notas)}</div>` : ''}<div class="foot">${esc(c.pie)}</div>${fin || dg ? `<div class="noprint muted small" style="margin-top:10px">Solo para ti (no sale en el PDF ni al imprimir): precio final con ITBMS incluido. Contabilidad registra subtotal ${money(d.subtotal)} + ITBMS ${money(d.itbms)}.</div>` : ''}</div>`;
 }
 function orderHTML(d) {
@@ -660,7 +673,7 @@ function makePDF(kind, d) {
   });
   if (y > 250) { doc.addPage(); y = 20; }
   y += 3; const tx = W - M - 70;
-  if (!FIN) { doc.text('Subtotal', tx, y); doc.text(sign + money(d.subtotal), W - M - 2, y, { align: 'right' }); y += 5; doc.text('ITBMS', tx, y); doc.text(sign + money(d.itbms), W - M - 2, y, { align: 'right' }); y += 3; } else y -= 1; doc.setDrawColor(20); doc.line(tx, y, W - M, y); y += 5.5;
+  if (!FIN) { doc.text('Subtotal', tx, y); doc.text(sign + money(d.subtotal + (d.descuento || 0)), W - M - 2, y, { align: 'right' }); y += 5; if (d.descuento > 0) { doc.text('Descuento ' + d.descPct + '%', tx, y); doc.text((sign ? '' : '-') + money(d.descuento), W - M - 2, y, { align: 'right' }); y += 5; } doc.text('ITBMS', tx, y); doc.text(sign + money(d.itbms), W - M - 2, y, { align: 'right' }); y += 3; } else y -= 1; doc.setDrawColor(20); doc.line(tx, y, W - M, y); y += 5.5;
   doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.text('Total', tx, y); doc.text(sign + money(d.total), W - M - 2, y, { align: 'right' });
   doc.setFont('helvetica', 'normal'); doc.setFontSize(9); if (false) { doc.text('Incluye ITBMS ' + sign + money(d.itbms), W - M - 2, y + 4.5, { align: 'right' }); y += 4.5; } y += 10;
   if (d.devolver > 0) { doc.text('Devolución al cliente: ' + money(d.devolver), M, y - 4); }
@@ -842,8 +855,8 @@ function ncModal(fid) {
     wide: true, saveText: 'Emitir nota de crédito', onSave: async d => {
       const L = []; f.lineas.forEach((l, i) => { const q = num(d['cant_' + i]); if (q > 0) { const rem = r3(l.cant - (dev[i] || 0)); if (q > rem + 1e-9) throw new Error(`No puedes devolver más de ${rem} de "${l.desc}".`); L.push(Object.assign({}, l, { idx: i, cant: q, reintegra: !!d['rei_' + i] })); } });
       if (!L.length) throw new Error('Indica la cantidad a devolver en al menos una línea.');
-      const c = cfg(), t = calc(L, f.modoPrecio); const abF = abonado(f), ncPrev = ncTotal(f); const devolver = (f.abonos || []).length ? r2(Math.min(t.total, Math.max(0, abF - (f.total - ncPrev - t.total)))) : 0; const n = await Store.nextNum('NC'); const numero = c.pNc + pad(n); const nCli = f.clienteId ? await Store.nextNum('cli_' + f.clienteId + '_NC') : null; const id = uid();
-      await Store.put('notas', id, { numero, nCliente: nCli, facturaId: fid, facturaNumero: f.numero, clienteId: f.clienteId, cli: f.cli, fecha: today(), ts: Date.now(), lineas: L, subtotal: t.subtotal, itbms: t.itbms, total: t.total, motivo: d.motivo, detalle: d.detalle || '', notas: '', devolver, modoPrecio: f.modoPrecio || 'mas', usuario: S.user.usuario });
+      const c = cfg(), t = calc(L, null, num(f.descPct)); const abF = abonado(f), ncPrev = ncTotal(f); const devolver = (f.abonos || []).length ? r2(Math.min(t.total, Math.max(0, abF - (f.total - ncPrev - t.total)))) : 0; const n = await Store.nextNum('NC'); const numero = c.pNc + pad(n); const nCli = f.clienteId ? await Store.nextNum('cli_' + f.clienteId + '_NC') : null; const id = uid();
+      await Store.put('notas', id, { numero, nCliente: nCli, facturaId: fid, facturaNumero: f.numero, clienteId: f.clienteId, cli: f.cli, fecha: today(), ts: Date.now(), lineas: L, subtotal: t.subtotal, itbms: t.itbms, total: t.total, motivo: d.motivo, detalle: d.detalle || '', notas: '', devolver, descPct: num(f.descPct), descuento: t.descuento, modoPrecio: 'mas', usuario: S.user.usuario });
       const fo = cl(Store.col('facturas')[fid]); fo.devuelto = fo.devuelto || {}; L.forEach(l => { fo.devuelto[l.idx] = r3((fo.devuelto[l.idx] || 0) + l.cant); }); await Store.put('facturas', fid, fo);
       for (const l of L) if (l.reintegra && l.pid) await moveStock(l.pid, l.cant, 'devolucion_venta', numero, 'Factura ' + f.numero);
       toast(`Nota de crédito ${numero} emitida`); S.view = 'notas'; setTimeout(() => viewDoc('nota', id), 60); autoArchive('nota', id);
@@ -1253,11 +1266,11 @@ const A = {
   newCli: () => cliModal(null), editCli: t => cliModal(t.dataset.id), cliHist: t => cliHist(t.dataset.id),
   newFac: t => { S.editor = { kind: 'factura', doc: newDoc('factura', { clienteId: t.dataset.cli || '' }) }; S.view = 'facturas'; render(); window.scrollTo(0, 0); },
   newCot: t => { S.editor = { kind: 'cotizacion', doc: newDoc('cotizacion', { clienteId: t.dataset.cli || '' }) }; S.view = 'cotizaciones'; render(); window.scrollTo(0, 0); },
-  editCot: t => { const q = Store.col('cotizaciones')[t.dataset.id]; S.editor = { kind: 'cotizacion', id: t.dataset.id, doc: newDoc('cotizacion', { modoPrecio: q.modoPrecio || 'mas', clienteId: q.clienteId, fecha: q.fecha, validez: q.validez, notas: q.notas, lineas: cl(q.lineas) }) }; render(); window.scrollTo(0, 0); },
+  editCot: t => { const q = Store.col('cotizaciones')[t.dataset.id]; S.editor = { kind: 'cotizacion', id: t.dataset.id, doc: newDoc('cotizacion', { ...descBase(num(q.descPct)), clienteId: q.clienteId, fecha: q.fecha, validez: q.validez, notas: q.notas, lineas: cl(q.lineas) }) }; render(); window.scrollTo(0, 0); },
   cotFacturar: t => cotAFactura(t.dataset.id),
   newCompra: () => { S.editor = { kind: 'compra', doc: newDoc('compra') }; render(); window.scrollTo(0, 0); },
   addLine: () => { S.editor.doc.lineas.push(blankLine()); $('#lines').innerHTML = linesHTML(); },
-  delLine: t => { const L = S.editor.doc.lineas; if (L.length > 1) L.splice(+t.dataset.i, 1); else L[0] = blankLine(); $('#lines').innerHTML = linesHTML(); $('#tot').innerHTML = totHTML(); },
+  delLine: t => { const L = S.editor.doc.lineas; if (L.length > 1) L.splice(+t.dataset.i, 1); else L[0] = blankLine(); $('#lines').innerHTML = linesHTML(); refreshTot(); },
   edCancel: () => { S.editor = null; S.stale = false; render(); },
   edSave: () => edSave(),
   newCliEd: () => cliModal(null, id => { S.editor.doc.clienteId = id; }), newProvEd: () => provModal(null, id => { S.editor.doc.proveedorId = id; }),
@@ -1268,7 +1281,7 @@ const A = {
   newNc: t => { const id = t.dataset.id; closeModalSilent(); setTimeout(() => ncModal(id), 0); }, pickNc: () => pickNc(),
   markPaid: t => markPaid(t.dataset.id), abono: t => abonoModal(t.dataset.id),
   orden: t => orderModal(t.dataset.id),
-  editFac: t => { closeModalSilent(); const f = Store.col('facturas')[t.dataset.id]; if (!f) return; if (f.etapa !== 'produccion' || vals('notas').some(n => n.facturaNumero === f.numero)) return toast('Esta factura ya es final. Solo se corrige con una nota de crédito.', 'bad'); S.editor = { kind: 'factura', id: t.dataset.id, doc: newDoc('factura', { clienteId: f.clienteId || '', fecha: f.fecha, formaPago: f.formaPago, etapa: f.etapa, atencion: f.atencion || '', descripcion: f.descripcion || '', notas: f.notas || '', modoPrecio: f.modoPrecio || 'mas', cotizacionId: f.cotizacionId || '', lineas: cl(f.lineas) }) }; S.view = 'facturas'; S.stale = false; render(); window.scrollTo(0, 0); },
+  editFac: t => { closeModalSilent(); const f = Store.col('facturas')[t.dataset.id]; if (!f) return; if (f.etapa !== 'produccion' || vals('notas').some(n => n.facturaNumero === f.numero)) return toast('Esta factura ya es final. Solo se corrige con una nota de crédito.', 'bad'); S.editor = { kind: 'factura', id: t.dataset.id, doc: newDoc('factura', { clienteId: f.clienteId || '', fecha: f.fecha, formaPago: f.formaPago, etapa: f.etapa, atencion: f.atencion || '', descripcion: f.descripcion || '', notas: f.notas || '', ...descBase(num(f.descPct)), cotizacionId: f.cotizacionId || '', lineas: cl(f.lineas) }) }; S.view = 'facturas'; S.stale = false; render(); window.scrollTo(0, 0); },
   ordenPdf: async t => { const d = findDoc('factura', t.dataset.id); const doc = makeOrderPDF(d); if (!doc) return; const nm = `ORDEN-${d.numero}.pdf`, buf = doc.output('arraybuffer'); await saveFile(nm, buf); await toDriveCopy('driveFacturas', nm, new Uint8Array(buf), 'application/pdf'); },
   setEtapa: async t => { const f0 = Store.col('facturas')[t.dataset.id]; if (f0.etapa === 'produccion' && t.dataset.e !== 'produccion') { openModal(`Finalizar factura ${f0.numero}`, `<p style="margin:0">Al finalizarla ya no se podrá modificar. Si hay que corregirla o devolver dinero, se hace con una nota de crédito.</p>`, { saveText: 'Finalizar factura', onSave: async () => { const o = cl(f0); o.etapa = t.dataset.e || ''; await Store.put('facturas', t.dataset.id, o); toast(`Factura ${o.numero} finalizada`); autoArchive('factura', t.dataset.id); } }); return; } const o = cl(Store.col('facturas')[t.dataset.id]); o.etapa = t.dataset.e || ''; await Store.put('facturas', t.dataset.id, o); toast(o.etapa === 'cobrar' ? 'Factura lista para cobrar' : o.etapa ? 'Factura en producción' : 'Factura marcada como entregada'); },
   newProd: () => prodModal(null), saveLineProd: t => { const l = S.editor && S.editor.doc.lineas[+t.dataset.i]; if (!l || !(l.desc || '').trim()) return toast('Escribe primero la descripción de la línea.', 'bad'); newProdFromLine(+t.dataset.i); }, editProd: t => prodModal(t.dataset.id), stockMov: t => stockModal(t.dataset.id), addInv: () => stockModal(null, 'entrada'),
@@ -1291,7 +1304,7 @@ const A = {
   delAsiento: t => { const a = Store.col('asientos')[t.dataset.id]; openModal(`Eliminar ${a.numero}`, `<p style="margin:0">${esc(a.concepto)}. El asiento desaparece de los libros.</p>`, { saveText: 'Eliminar', onSave: async () => { await Store.del('asientos', t.dataset.id); toast('Asiento eliminado'); } }); },
   mailDoc: t => mailModal(t.dataset.kind, t.dataset.id), driveDoc: async t => { await archiveDoc(t.dataset.kind, t.dataset.id); }, invDrive: () => saveInventoryDrive()
 };
-function cotAFactura(id) { const q = Store.col('cotizaciones')[id]; if (!q) return; if (q.estado === 'facturada') return toast('Esta cotización ya fue facturada.', 'bad'); closeModalSilent(); S.editor = { kind: 'factura', doc: newDoc('factura', { modoPrecio: q.modoPrecio || 'mas', clienteId: q.clienteId, lineas: cl(q.lineas), notas: q.notas, atencion: q.atencion || '', descripcion: q.descripcion || '', cotizacionId: id }) }; S.view = 'facturas'; S.stale = false; render(); window.scrollTo(0, 0); }
+function cotAFactura(id) { const q = Store.col('cotizaciones')[id]; if (!q) return; if (q.estado === 'facturada') return toast('Esta cotización ya fue facturada.', 'bad'); closeModalSilent(); S.editor = { kind: 'factura', doc: newDoc('factura', { ...descBase(num(q.descPct)), clienteId: q.clienteId, lineas: cl(q.lineas), notas: q.notas, atencion: q.atencion || '', descripcion: q.descripcion || '', cotizacionId: id }) }; S.view = 'facturas'; S.stale = false; render(); window.scrollTo(0, 0); }
 function closeModalSilent() { $('#modal-root').innerHTML = ''; S.modal = null; }
 document.addEventListener('click', async e => {
   const t = e.target.closest('[data-act]'); if (!t) return; const fn = A[t.dataset.act]; if (!fn) return;
@@ -1300,7 +1313,7 @@ document.addEventListener('click', async e => {
 });
 function onField(e) {
   const t = e.target;
-  if (t.dataset && t.dataset.k && S.editor) return edSet(t);
+  if (t.dataset && t.dataset.k && S.editor) return edSet(t, e);
   if (t.id === 'q') { S.q[S.view + ':' + curTab(S.view, '')] = t.value; const l = $('#list'); if (l && LISTS[S.view]) l.innerHTML = LISTS[S.view](); return; }
   if (t.id === 'facEst') { S.q.facEst = t.value; const l = $('#list'); if (l) l.innerHTML = LISTS.facturas(); return; }
   if (t.dataset && t.dataset.rng) { rngOf(S.view)[t.dataset.rng] = t.value; const l = $('#list'); if (l && LISTS[S.view]) l.innerHTML = LISTS[S.view](); return; }
