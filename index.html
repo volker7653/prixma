@@ -984,7 +984,7 @@ function accTotals(J, upTo, from) {
 }
 const natBal = (c, o) => { if (!o || !ACC[c]) return 0; const x = r2(o.d - o.h); return (ACC[c][1] === 'A' || ACC[c][1] === 'G') ? x : -x; };
 const sumRows = (arr, i) => r2(arr.reduce((s, x) => s + x[i], 0));
-const ctaTab = [['resumen', 'Resumen'], ['diario', 'Libro diario'], ['mayor', 'Libro mayor'], ['comprobacion', 'Balance de comprobación'], ['estados', 'Estados financieros'], ['ventas', 'Libro de ventas'], ['compras', 'Libro de compras'], ['recibidas', 'Facturas recibidas'], ['cobrar', 'Por cobrar y por pagar'], ['cuentas', 'Cuentas y asientos']];
+const ctaTab = [['resumen', 'Resumen'], ['diario', 'Libro diario'], ['mayor', 'Libro mayor'], ['comprobacion', 'Balance de comprobación'], ['estados', 'Estados financieros'], ['ventas', 'Libro de ventas'], ['compras', 'Libro de compras'], ['recibidas', 'Facturas recibidas'], ['cobrar', 'Por cobrar y por pagar'], ['cuentas', 'Cuentas y asientos'], ['renta', 'Declaración de renta']];
 VIEWS.contabilidad = () => {
   const per = perDef(), tab = curTab('contabilidad', 'resumen'), R = resumen(per.d, per.h);
   const bar = `<div class="bar"><input type="date" data-per="d" id="p_d" value="${per.d}" aria-label="Desde"><input type="date" data-per="h" id="p_h" value="${per.h}" aria-label="Hasta"><button class="btn sm" data-act="perMes">Este mes</button><button class="btn sm" data-act="perAnio">Este año</button><button class="btn sm" data-act="perTodo">Todo</button></div>`;
@@ -1047,6 +1047,13 @@ VIEWS.contabilidad = () => {
     body = `<h2>Por cobrar a clientes</h2>${tableHTML([['Factura'], ['Cliente'], ['Fecha'], ['Días', 'n'], ['Monto', 'n'], ['']], rows.map(f => { const dias = Math.round((new Date(t) - new Date(f.fecha)) / 864e5); return `<tr><td>${esc(f.numero)}</td><td>${esc(f.cli.nombre)}<div class="muted small">${esc(f.cli.telefono || '')}</div></td><td>${fmtDate(f.fecha)}</td><td class="n">${badge(dias + ' d', dias > 30 ? 'bad' : dias > 15 ? 'warn' : '')}</td><td class="n">${money(saldoF(f))}${abonado(f) ? `<div class="muted small">de ${money(f.total)}</div>` : ''}</td><td class="acts"><button class="btn sm" data-act="abono" data-id="${f.id}">Abonar</button><button class="btn sm" data-act="markPaid" data-id="${f.id}">Pagar saldo</button></td></tr>`; }), 'No hay facturas pendientes de cobro.')}
     <h2>Por pagar a proveedores</h2>${tableHTML([['Compra'], ['Proveedor'], ['Fecha'], ['Monto', 'n'], ['']], pp.map(c => `<tr><td>${esc(c.numero)}</td><td>${esc(c.prov.nombre)}</td><td>${fmtDate(c.fecha)}</td><td class="n">${money(c.total)}</td><td class="acts"><button class="btn sm" data-act="payCompra" data-id="${c.id}">Pagar</button></td></tr>`), 'No hay compras pendientes de pago.')}
     <h2>Facturas recibidas por pagar</h2>${tableHTML([['N.º'], ['Proveedor'], ['Fecha'], ['Monto', 'n'], ['']], vals('recibidas').filter(c => c.estadoPago === 'pendiente' && !c.anulada).sort((a, b) => a.fecha.localeCompare(b.fecha)).map(c => `<tr><td>${esc(c.numero)}</td><td>${esc(c.proveedor)}<div class="muted small">${esc(c.nFactura || '')}</div></td><td>${fmtDate(c.fecha)}</td><td class="n">${money(c.total)}</td><td class="acts"><button class="btn sm" data-act="payRec" data-id="${c.id}">Pagar</button></td></tr>`), 'No hay facturas recibidas pendientes de pago.')}`;
+  } else if (tab === 'renta') {
+    const secs = rentaSecs(per.d, per.h), yrs = []; const js = journal().filter(a => a.fecha > '1990').map(a => +a.fecha.slice(0, 4)); for (let yy = Math.min(+today().slice(0, 4), ...js); yy <= +today().slice(0, 4); yy++) yrs.push(yy);
+    body = `<div class="card" style="display:flex;flex-direction:column;gap:12px"><h2>Informe para la declaración de renta</h2><p class="muted" style="margin:0">Usa las fechas de arriba o elige un año completo. Reúne ingresos, costos, gastos, ITBMS por mes, balance y el detalle de ventas y compras con RUC.</p>
+    <div class="bar"><span class="muted small">Año completo</span>${yrs.map(yy => `<button type="button" class="btn sm" data-act="perYear" data-y="${yy}">${yy}</button>`).join('')}</div>
+    <div class="actions"><button class="btn pri" data-act="rentaView">Ver informe completo para imprimir</button><button class="btn" data-act="rentaX" data-w="pdf">Descargar PDF</button><button class="btn" data-act="rentaX" data-w="paquete">Descargar paquete (PDF + 5 CSV)</button></div>
+    <div class="actions"><span class="muted small">CSV sueltos:</span><button class="btn sm" data-act="rentaX" data-w="er">Estado de resultados</button><button class="btn sm" data-act="rentaX" data-w="itbms">ITBMS por mes</button><button class="btn sm" data-act="rentaX" data-w="bal">Balance</button><button class="btn sm" data-act="rentaX" data-w="ventas">Detalle de ventas</button><button class="btn sm" data-act="rentaX" data-w="compras">Detalle de compras y gastos</button><button class="btn sm" data-act="rentaX" data-w="todo">Todo en un CSV</button></div></div>
+    ${rentaHTML(secs.filter(x => ['er', 'itbms'].includes(x.k)), per.d, per.h)}<p class="note small" style="margin:0">${esc(RENTA_NOTA)}</p>`;
   } else {
     const J = journal(), g = accTotals(J, '9999-12-31', '');
     body = `<div class="actions"><button class="btn pri" data-act="newAsiento">Nuevo asiento manual</button></div>${tableHTML([['Cuenta'], ['Tipo'], ['Saldo actual', 'n']], Object.keys(ACC).map(c => `<tr><td>${esc(accName(c))}</td><td>${TACC[ACC[c][1]]}</td><td class="n">${money(natBal(c, g[c]))}</td></tr>`), '')}
@@ -1085,6 +1092,77 @@ function recView(id) {
       try { const b = await (await gfetch(`/drive/v3/files/${x.fotoId}?alt=media&supportsAllDrives=true`)).blob(); const im = new Image(); im.className = 'recimg'; im.alt = 'Foto de la factura'; im.src = URL.createObjectURL(b); el.innerHTML = ''; el.appendChild(im); } catch (e) { el.textContent = 'No se pudo cargar la foto. ' + (e.message || ''); }
     }
   });
+}
+const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+function rentaSecs(d, h) {
+  const c = cfg(), J = journal(), m = accTotals(J, h, d), g = accTotals(J, h, ''), R = resumen(d, h), nat = (mm, k) => natBal(k, mm[k]);
+  const ventas = nat(m, '4101'), dev = nat(m, '4102'), vn = r2(ventas + dev), costo = nat(m, '5101'), ub = r2(vn - costo);
+  const gastos = Object.keys(ACC).filter(k => ACC[k][1] === 'G' && k !== '5101').map(k => [k, nat(m, k)]).filter(x => x[1]), tg = sumRows(gastos, 1), un = r2(ub - tg);
+  const S_ = [];
+  S_.push({ k: 'ctr', t: 'Datos del contribuyente', cols: ['Concepto', 'Dato'], al: 'll', w: [.35, .65], rows: [['Empresa', c.empresa], ['RUC / DV', [c.ruc, c.dv].filter(Boolean).join(' DV ') || 'No registrado'], ['Dirección', c.direccion || '—'], ['Período del informe', fmtDate(d) + ' al ' + fmtDate(h)], ['Fecha de preparación', fmtDate(today())]] });
+  const er = [['Ventas (sin ITBMS)', ventas], ['Devoluciones y notas de crédito', dev], ['INGRESOS NETOS', vn], ['Costo de ventas', -costo], ['UTILIDAD BRUTA', ub]], bold = [2, 4];
+  gastos.forEach(([k, v]) => er.push([accName(k), -v])); er.push(['TOTAL DE COSTOS Y GASTOS OPERATIVOS', -tg]); bold.push(er.length - 1); er.push(['UTILIDAD NETA DEL PERÍODO (antes del impuesto sobre la renta)', un]); bold.push(er.length - 1);
+  S_.push({ k: 'er', t: 'Estado de resultados (base de la renta)', cols: ['Concepto', 'Monto'], al: 'lr', w: [.72, .28], rows: er, bold });
+  const mrows = []; let y = +d.slice(0, 4), mo = +d.slice(5, 7); const ey = +h.slice(0, 4), em = +h.slice(5, 7);
+  while ((y < ey || (y === ey && mo <= em)) && mrows.length < 36) { const p2 = String(mo).padStart(2, '0'), a = `${y}-${p2}-01`, b = `${y}-${p2}-${String(new Date(y, mo, 0).getDate()).padStart(2, '0')}`; const r = resumen(a < d ? d : a, b > h ? h : b); mrows.push([MESES[mo - 1] + ' ' + y, r.ventasNetas, r.itbmsNeto, r2(r.itbmsC + r.itbmsK + r.itbmsR), r.itbmsPagar]); mo++; if (mo > 12) { mo = 1; y++; } }
+  mrows.push(['TOTAL', ...[1, 2, 3, 4].map(i => sumRows(mrows, i))]);
+  S_.push({ k: 'itbms', t: 'Ventas e ITBMS por mes', cols: ['Mes', 'Ventas netas', 'ITBMS cobrado (neto)', 'ITBMS pagado en compras y gastos', 'ITBMS a pagar'], al: 'lrrrr', w: [.22, .18, .2, .22, .18], rows: mrows, bold: [mrows.length - 1] });
+  const grp = t => Object.keys(ACC).filter(k => ACC[k][1] === t).map(k => [k, nat(g, k)]).filter(x => x[1]), A_ = grp('A'), P_ = grp('P'), C_ = grp('C');
+  const res = r2(Object.keys(ACC).filter(k => ACC[k][1] === 'I').reduce((s, k) => s + nat(g, k), 0) - Object.keys(ACC).filter(k => ACC[k][1] === 'G').reduce((s, k) => s + nat(g, k), 0));
+  const ta = sumRows(A_, 1), tp = sumRows(P_, 1), tc = r2(sumRows(C_, 1) + res), br = [], bb = [];
+  br.push(['ACTIVOS', '']); bb.push(br.length - 1); A_.forEach(([k, v]) => br.push([ACC[k][0], v])); br.push(['Total activos', ta]); bb.push(br.length - 1);
+  br.push(['PASIVOS', '']); bb.push(br.length - 1); P_.forEach(([k, v]) => br.push([ACC[k][0], v])); br.push(['Total pasivos', tp]); bb.push(br.length - 1);
+  br.push(['PATRIMONIO', '']); bb.push(br.length - 1); C_.forEach(([k, v]) => br.push([ACC[k][0], v])); br.push(['Resultado acumulado', res]); br.push(['Total patrimonio', tc]); bb.push(br.length - 1);
+  S_.push({ k: 'bal', t: 'Balance general al ' + fmtDate(h), cols: ['Concepto', 'Monto'], al: 'lr', w: [.72, .28], rows: br, bold: bb });
+  const idf = x => [x.cedula, x.ruc && x.ruc + (x.dv ? '-' + x.dv : '')].filter(Boolean).join(' / ');
+  const vr = [...R.F.map(f => [f.fecha, 'Factura', f.numero, f.cli.nombre, idf(f.cli), f.subtotal, f.itbms, f.total]), ...R.N.map(n => [n.fecha, 'Nota crédito', n.numero, n.cli.nombre, idf(n.cli), -n.subtotal, -n.itbms, -n.total])].sort((a, b) => a[0].localeCompare(b[0]) || a[2].localeCompare(b[2]));
+  vr.push(['', '', '', 'TOTAL', '', ...[5, 6, 7].map(i => sumRows(vr, i))]);
+  S_.push({ k: 'ventas', t: 'Detalle de ventas (ingresos)', cols: ['Fecha', 'Documento', 'Número', 'Cliente', 'Cédula / RUC', 'Subtotal', 'ITBMS', 'Total'], al: 'llllrrrr', w: [.09, .1, .11, .25, .15, .1, .09, .11], rows: vr, bold: [vr.length - 1], date0: true });
+  const cr = [...R.C.map(x => [x.fecha, 'Compra', x.numero, x.prov.nombre, x.prov.ruc ? x.prov.ruc + (x.prov.dv ? '-' + x.prov.dv : '') : '', x.subtotal, x.itbms, x.total]), ...R.RC.map(x => [x.fecha, 'Fact. recibida', x.numero, x.proveedor + (x.nFactura ? ' · Fact. ' + x.nFactura : ''), x.ruc || '', x.subtotal, x.itbms, x.total]), ...R.K.map(x => [x.fecha, 'Caja menuda', x.numero, x.concepto + (x.comprobante ? ' · Comp. ' + x.comprobante : ''), '', r2(x.monto - (x.itbms || 0)), x.itbms || 0, x.monto])].sort((a, b) => a[0].localeCompare(b[0]));
+  cr.push(['', '', '', 'TOTAL', '', ...[5, 6, 7].map(i => sumRows(cr, i))]);
+  S_.push({ k: 'compras', t: 'Detalle de compras y gastos con proveedor', cols: ['Fecha', 'Origen', 'Número', 'Proveedor / concepto', 'RUC proveedor', 'Subtotal', 'ITBMS', 'Total'], al: 'llllrrrr', w: [.09, .1, .1, .27, .14, .1, .09, .11], rows: cr, bold: [cr.length - 1], date0: true });
+  return S_;
+}
+const RENTA_NOTA = 'Este informe resume la contabilidad registrada en el sistema para apoyar la preparación de la declaración de renta ante la DGI de Panamá. No es el formulario oficial ni calcula el impuesto: revísalo con tu contador, que aplica las deducciones y el régimen que te corresponda.';
+const fmtCell = (v, s, ci) => typeof v === 'number' ? money(v) : (s.date0 && ci === 0 && /^\d{4}-/.test(v) ? fmtDate(v) : v);
+function rentaHTML(secs, d, h) {
+  return `<div class="paper" id="paper"><div class="ph"><div class="co">${logoImg('logo-doc')}<div><h2>${esc(cfg().empresa)}</h2><div>Informe para la declaración de renta</div></div></div><div class="tag">${fmtDate(d)} al ${fmtDate(h)}</div></div>` + secs.map(s => `<h3 style="margin:16px 0 6px">${esc(s.t)}</h3><div class="tw"><table style="min-width:0"><thead><tr>${s.cols.map((x, i) => `<th class="${s.al[i] === 'r' ? 'n' : ''}">${esc(x)}</th>`).join('')}</tr></thead><tbody>${s.rows.map((r, ri) => `<tr>${r.map((v, i) => { const t = esc(fmtCell(v, s, i)); return `<td class="${s.al[i] === 'r' ? 'n' : ''}">${(s.bold || []).includes(ri) ? '<b>' + t + '</b>' : t}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div>`).join('') + `<div class="foot">${esc(RENTA_NOTA)}</div></div>`;
+}
+function rentaPDF(secs, d, h) {
+  if (!(window.jspdf && window.jspdf.jsPDF)) { toast('El generador de PDF no cargó. Revisa la conexión.', 'bad'); return null; }
+  const doc = new window.jspdf.jsPDF({ unit: 'mm', format: 'a4' }), W = 210, M = 12, TW = W - 2 * M, c = cfg(); let y = 12;
+  const lg = curLogo(); let lw = 30, lh = 30 * lg.r; if (lh > 22) { lh = 22; lw = 22 / lg.r; } try { doc.addImage(lg.u, 'JPEG', M, y, lw, lh); } catch (e) { }
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(15); doc.text(c.empresa, M + lw + 4, y + 7); doc.setFontSize(11); doc.text('Informe para la declaración de renta', M + lw + 4, y + 13); doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.text('Período: ' + fmtDate(d) + ' al ' + fmtDate(h), M + lw + 4, y + 18); y += Math.max(lh, 20) + 6;
+  const hdr = (s, ws, sm) => { doc.setFillColor(238, 240, 246); doc.rect(M, y, TW, 6, 'F'); doc.setFont('helvetica', 'bold'); doc.setFontSize(sm); let x = M; s.cols.forEach((t, i) => { const cw = ws[i]; const ls = doc.splitTextToSize(t, cw - 2); if (s.al[i] === 'r') doc.text(ls[0], x + cw - 1, y + 4.2, { align: 'right' }); else doc.text(ls[0], x + 1, y + 4.2); x += cw; }); y += 7.5; doc.setFont('helvetica', 'normal'); };
+  secsLoop: for (const s of secs) {
+    const sm = s.cols.length > 5 ? 7 : 9, ws = s.w.map(f => f * TW), lh2 = sm * 0.5;
+    if (y > 250) { doc.addPage(); y = 14; }
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.text(s.t, M, y); y += 4; hdr(s, ws, sm);
+    s.rows.forEach((r, ri) => {
+      doc.setFontSize(sm); const bold = (s.bold || []).includes(ri); doc.setFont('helvetica', bold ? 'bold' : 'normal');
+      const cells = r.map((v, i) => s.al[i] === 'r' ? [fmtCell(v, s, i)] : doc.splitTextToSize(String(fmtCell(v, s, i)), ws[i] - 2)); const n = Math.max(...cells.map(x => x.length)), rh = n * lh2 + 1.6;
+      if (y + rh > 280) { doc.addPage(); y = 14; hdr(s, ws, sm); doc.setFontSize(sm); doc.setFont('helvetica', bold ? 'bold' : 'normal'); }
+      let x = M; cells.forEach((ls, i) => { ls.forEach((t, j) => { if (s.al[i] === 'r') doc.text(t, x + ws[i] - 1, y + 3 + j * lh2, { align: 'right' }); else doc.text(t, x + 1, y + 3 + j * lh2); }); x += ws[i]; });
+      doc.setDrawColor(225); doc.line(M, y + rh - 0.4, W - M, y + rh - 0.4); y += rh;
+    });
+    y += 6;
+  }
+  if (y > 262) { doc.addPage(); y = 14; } doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(90); doc.splitTextToSize(RENTA_NOTA, TW).forEach(t => { doc.text(t, M, y); y += 3.8; }); doc.setTextColor(0);
+  const np = doc.getNumberOfPages(); for (let i = 1; i <= np; i++) { doc.setPage(i); doc.setFontSize(8); doc.setTextColor(120); doc.text(`Página ${i} de ${np}`, W - M, 291, { align: 'right' }); doc.text(c.empresa, M, 291); } doc.setTextColor(0);
+  return doc;
+}
+const rentaRows = (secs, keys) => secs.filter(s => keys.includes(s.k)).flatMap(s => [[s.t], s.cols, ...s.rows.map(r => r.map(v => v)), []]);
+async function rentaExport(what) {
+  const per = perDef(), secs = rentaSecs(per.d, per.h), tag = `${per.d}_${per.h}`;
+  const files = { er: ['estado-de-resultados', ['er']], itbms: ['ventas-e-itbms-por-mes', ['itbms']], bal: ['balance-general', ['bal']], ventas: ['detalle-de-ventas', ['ventas']], compras: ['detalle-de-compras-y-gastos', ['compras']], todo: ['informe-renta-completo', ['ctr', 'er', 'itbms', 'bal', 'ventas', 'compras']] };
+  if (what === 'pdf') { const doc = rentaPDF(secs, per.d, per.h); if (!doc) return; const nm = `informe-renta-${tag}.pdf`, buf = doc.output('arraybuffer'); await saveFile(nm, buf); await toDriveCopy('driveContabilidad', nm, new Uint8Array(buf), 'application/pdf'); return; }
+  const list = what === 'paquete' ? ['er', 'itbms', 'bal', 'ventas', 'compras'] : [what];
+  for (const k of list) { const [nm, keys] = files[k]; const rows = rentaRows(secs, keys); const data = '\ufeff' + rows.map(r => r.map(csvCell).join(',')).join('\n'); await saveFile(`${nm}-${tag}.csv`, data); await toDriveCopy('driveContabilidad', `${nm}-${tag}.csv`, data, 'text/csv'); }
+  if (what === 'paquete') await rentaExport('pdf');
+}
+function rentaModal() {
+  const per = perDef(), secs = rentaSecs(per.d, per.h);
+  openModal('Informe para la declaración de renta', `<div class="dbar noprint"><button type="button" class="btn pri" data-act="rentaX" data-w="pdf">Descargar PDF</button>${inArtifact ? '' : '<button type="button" class="btn" data-act="print">Imprimir</button>'}</div>${rentaHTML(secs, per.d, per.h)}`, { wide: true, noFooter: true, noFocus: true });
 }
 function asientoModal() {
   const opts = [['', '— cuenta —'], ...Object.keys(ACC).map(c => [c, accName(c)])];
@@ -1190,6 +1268,7 @@ const A = {
   rngSet: t => { const r = rngOf(S.view), p = t.dataset.p; if (p === 'hoy') { r.d = r.h = today(); } else if (p === 'mes') { r.d = monthStart(); r.h = today(); } else if (p === 'anio') { r.d = today().slice(0, 4) + '-01-01'; r.h = today(); } else { r.d = ''; r.h = ''; } render(); },
   perTodo: () => { S.per = { d: '1900-01-01', h: today() }; render(); },
   newAsiento: () => asientoModal(),
+  rentaView: () => rentaModal(), rentaX: t => rentaExport(t.dataset.w), perYear: t => { S.per = { d: t.dataset.y + '-01-01', h: t.dataset.y + '-12-31' }; render(); },
   newRec: () => recModal(null), editRec: t => recModal(t.dataset.id), viewRec: t => recView(t.dataset.id),
   payRec: async t => { const o = cl(Store.col('recibidas')[t.dataset.id]); o.estadoPago = 'pagada'; o.fechaPago = today(); await Store.put('recibidas', t.dataset.id, o); toast('Factura recibida marcada como pagada'); },
   voidRec: t => { const x = Store.col('recibidas')[t.dataset.id]; openModal(`Anular ${x.numero}`, `<p style="margin:0">${esc(x.proveedor)} · ${money(x.total)}. Queda tachada y sale de los libros y del ITBMS.</p>`, { saveText: 'Anular factura', onSave: async () => { const o = cl(x); o.anulada = true; await Store.put('recibidas', t.dataset.id, o); toast('Factura recibida anulada'); } }); },
