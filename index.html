@@ -404,8 +404,8 @@ const tableHTML = (cols, rows, empty) => rows.length ? `<div class="tw"><table><
 /* ============ cálculos ============ */
 const qty = l => (num(l.cant) > 0 ? num(l.cant) : 1);
 const usable = l => !!(String(l.desc || '').trim() || l.pid || num(l.precio) > 0);
-const calc = (L, modo) => { let sub = 0, itb = 0; const inc = modo === 'global' || modo === 'oculto'; L.forEach(l => { const b = r2(qty(l) * num(l.precio)); if (inc) { const it = r2(b - b / (1 + num(l.itbms) / 100)); itb += it; sub += b - it; } else { sub += b; itb += r2(b * num(l.itbms) / 100); } }); sub = r2(sub); itb = r2(itb); return { subtotal: sub, itbms: itb, total: r2(sub + itb) }; };
-const MODOS = [['mas', 'ITBMS aparte (desglosado)'], ['global', 'Precio final: ITBMS incluido, mostrado global al pie'], ['oculto', 'Precio final: ITBMS incluido y oculto']];
+const calc = (L, modo) => { let sub = 0, itb = 0; const inc = modo === 'global' || modo === 'oculto' || modo === 'desglose'; L.forEach(l => { const b = r2(qty(l) * num(l.precio)); if (inc) { const it = r2(b - b / (1 + num(l.itbms) / 100)); itb += it; sub += b - it; } else { sub += b; itb += r2(b * num(l.itbms) / 100); } }); sub = r2(sub); itb = r2(itb); return { subtotal: sub, itbms: itb, total: r2(sub + itb) }; };
+const MODOS = [['mas', 'Precio sin ITBMS: se suma aparte'], ['desglose', 'Precio final: el sistema desglosa el ITBMS'], ['global', 'Precio final: ITBMS incluido, mostrado global al pie'], ['oculto', 'Precio final: ITBMS incluido y oculto']];
 const cliSnap = id => { if (!id) return { nombre: 'Consumidor final' }; const c = Store.col('clientes')[id]; if (!c) return { nombre: 'Cliente eliminado' }; return { id, codigo: c.codigo, nombre: c.nombre, cedula: c.cedula || '', ruc: c.ruc || '', dv: c.dv || '', ubicacion: c.ubicacion || '', telefono: c.telefono || '', contacto: c.contacto || '' }; };
 const cliIds = c => [c.cedula && 'Céd. ' + c.cedula, c.ruc && 'RUC ' + c.ruc + (c.dv ? '-DV ' + c.dv : '')].filter(Boolean).join(' · ');
 const abonado = f => r2((f.abonos || []).reduce((a, x) => a + (x.monto || 0), 0));
@@ -577,7 +577,7 @@ async function edSave() {
 function findDoc(kind, id) { return Store.col(kind === 'factura' ? 'facturas' : kind === 'cotizacion' ? 'cotizaciones' : 'notas')[id]; }
 function docHTML(kind, d) {
   const c = cfg(), cli = d.cli || {}; const idl = [cli.cedula && 'Cédula: ' + cli.cedula, cli.ruc && 'RUC: ' + cli.ruc + (cli.dv ? ' DV ' + cli.dv : '')].filter(Boolean).join(' · ');
-  const modo = d.modoPrecio || 'mas', fin = modo !== 'mas';
+  const modo = d.modoPrecio || 'mas', fin = modo === 'global' || modo === 'oculto', dg = modo === 'desglose';
   const rows = d.lineas.map(l => `<tr><td class="n">${l.cant}</td><td>${esc(l.desc)}</td><td class="n">${money(l.precio)}</td>${fin ? '' : `<td class="n">${l.itbms}%</td>`}<td class="n">${money(r2(l.cant * l.precio))}</td></tr>`).join('');
   const sign = kind === 'nota' ? -1 : 1;
   const extra = kind === 'nota' ? `Afecta la factura <b>${esc(d.facturaNumero)}</b> · Motivo: ${esc(d.motivo)}${d.detalle ? ' — ' + esc(d.detalle) : ''}` : kind === 'cotizacion' ? `Válida por ${d.validez} días desde la fecha de emisión` : `Pago: ${esc(({ efectivo: 'Efectivo', tarjeta: 'Tarjeta', transferencia: 'Transferencia', yappy: 'Yappy', cheque: 'Cheque', credito: 'Crédito' })[d.formaPago] || '')}`;
@@ -586,9 +586,9 @@ function docHTML(kind, d) {
   <div class="box"><b>${esc(cli.nombre || 'Consumidor final')}</b>${cli.codigo ? ` <span style="color:#5b6074">(${esc(cli.codigo)})</span>` : ''}<div>${esc(idl)}</div>${d.atencion ? `<div>Atención: ${esc(d.atencion)}</div>` : ''}${cli.ubicacion ? `<div>${esc(cli.ubicacion)}</div>` : ''}${cli.telefono ? `<div>Tel. ${esc(cli.telefono)}</div>` : ''}</div>
   <div style="margin:6px 0;color:#3a3f52">${d.nCliente ? `${TIT[kind]} n.º ${d.nCliente} de este cliente · ` : ''}${extra}</div>
   ${d.descripcion ? `<div class="box" style="white-space:pre-wrap"><b>Descripción del trabajo</b><br>${esc(d.descripcion)}</div>` : ''}
-  <table><thead><tr><th class="n">Cant.</th><th>Descripción</th><th class="n">P. unit.</th>${fin ? '' : '<th class="n">ITBMS</th>'}<th class="n">Importe</th></tr></thead><tbody>${rows}</tbody></table>
+  <table><thead><tr><th class="n">Cant.</th><th>Descripción</th><th class="n">P. unit.${dg ? ' (con ITBMS)' : ''}</th>${fin ? '' : '<th class="n">ITBMS</th>'}<th class="n">Importe${dg ? ' (con ITBMS)' : ''}</th></tr></thead><tbody>${rows}</tbody></table>
   <div class="tt">${fin ? '' : `<div>Subtotal<span>${sign < 0 ? '-' : ''}${money(d.subtotal)}</span></div><div>ITBMS<span>${sign < 0 ? '-' : ''}${money(d.itbms)}</span></div>`}<div class="g">Total<span>${sign < 0 ? '-' : ''}${money(d.total)}</span></div>${modo === 'global' ? `<div class="muted small">Incluye ITBMS<span>${sign < 0 ? '-' : ''}${money(d.itbms)}</span></div>` : ''}<div class="g" style="display:none">Total<span>${sign < 0 ? '-' : ''}${money(d.total)}</span></div>${d.devolver > 0 ? `<div>Devolución de dinero al cliente<span>${money(d.devolver)}</span></div>` : ''}${(d.abonos || []).length ? `<div>Abonado<span>${money(abonado(d))}</span></div><div class="g">Saldo pendiente<span>${money(saldoF(d))}</span></div>` : ''}</div>${(d.abonos || []).length ? `<div class="foot"><b>Abonos:</b> ${d.abonos.map(a => fmtDate(a.fecha) + ' ' + money(a.monto)).join(' · ')}</div>` : ''}
-  ${d.notas ? `<div class="foot"><b>Notas:</b> ${esc(d.notas)}</div>` : ''}<div class="foot">${esc(c.pie)}</div>${fin ? `<div class="noprint muted small" style="margin-top:10px">Solo para ti (no sale en el PDF ni al imprimir): precio final con ITBMS incluido. Contabilidad registra subtotal ${money(d.subtotal)} + ITBMS ${money(d.itbms)}.</div>` : ''}</div>`;
+  ${d.notas ? `<div class="foot"><b>Notas:</b> ${esc(d.notas)}</div>` : ''}<div class="foot">${esc(c.pie)}</div>${fin || dg ? `<div class="noprint muted small" style="margin-top:10px">Solo para ti (no sale en el PDF ni al imprimir): precio final con ITBMS incluido. Contabilidad registra subtotal ${money(d.subtotal)} + ITBMS ${money(d.itbms)}.</div>` : ''}</div>`;
 }
 function orderHTML(d) {
   const c = cfg(), cli = d.cli || {};
@@ -650,8 +650,8 @@ function makePDF(kind, d) {
   const sub = [d.nCliente ? `${TIT[kind]} n.º ${d.nCliente} de este cliente` : '', extra].filter(Boolean).join(' · ');
   if (sub) { doc.splitTextToSize(sub, W - 2 * M).forEach(t => { doc.text(t, M, y); y += 4.2; }); y += 2; }
   if (d.descripcion) { doc.setFont('helvetica', 'bold'); doc.text('Descripción del trabajo', M, y); y += 4.5; doc.setFont('helvetica', 'normal'); doc.splitTextToSize(d.descripcion, W - 2 * M).forEach(t => { if (y > 272) { doc.addPage(); y = 20; } doc.text(t, M, y); y += 4.2; }); y += 3; }
-  const FIN = (d.modoPrecio || 'mas') !== 'mas';
-  const head2 = yy => { doc.setFillColor(238, 240, 246); doc.rect(M, yy, W - 2 * M, 7, 'F'); doc.setFont('helvetica', 'bold'); doc.setFontSize(8.5); doc.text('CANT.', M + 2, yy + 4.8); doc.text('DESCRIPCIÓN', M + 20, yy + 4.8); doc.text('P. UNIT.', 150, yy + 4.8, { align: 'right' }); if (!FIN) doc.text('ITBMS', 168, yy + 4.8, { align: 'right' }); doc.text('IMPORTE', W - M - 2, yy + 4.8, { align: 'right' }); doc.setFont('helvetica', 'normal'); doc.setFontSize(9); return yy + 11; };
+  const FIN = d.modoPrecio === 'global' || d.modoPrecio === 'oculto', DG = d.modoPrecio === 'desglose';
+  const head2 = yy => { doc.setFillColor(238, 240, 246); doc.rect(M, yy, W - 2 * M, 7, 'F'); doc.setFont('helvetica', 'bold'); doc.setFontSize(8.5); doc.text('CANT.', M + 2, yy + 4.8); doc.text('DESCRIPCIÓN', M + 20, yy + 4.8); doc.text(DG ? 'P. UNIT. (CON ITBMS)' : 'P. UNIT.', 150, yy + 4.8, { align: 'right' }); if (!FIN) doc.text('ITBMS', 168, yy + 4.8, { align: 'right' }); doc.text(DG ? 'IMPORTE (CON ITBMS)' : 'IMPORTE', W - M - 2, yy + 4.8, { align: 'right' }); doc.setFont('helvetica', 'normal'); doc.setFontSize(9); return yy + 11; };
   y = head2(y);
   d.lineas.forEach(l => {
     const lines = doc.splitTextToSize(l.desc, 90); const h = lines.length * 4.2 + 2;
