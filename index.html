@@ -439,7 +439,7 @@ const activeProds = kind => vals('productos').filter(p => p.activo !== false && 
 function lineRow(l, i, kind) {
   const prods = activeProds(kind);
   return `<tr><td><select data-k="l.pid" data-i="${i}" id="l_pid_${i}" aria-label="Producto">
-  <option value="">— Línea libre —</option>${prods.map(p => `<option value="${p.id}" ${p.id === l.pid ? 'selected' : ''}>${esc(p.codigo)} · ${esc(p.nombre)}${p.tipo !== 'servicio' && kind === 'factura' ? ` (${p.stock || 0})` : ''}</option>`).join('')}</select></td>
+  <option value="">— Línea libre (escribir) —</option>${canEditInv() ? '<option value="__new">+ Crear producto nuevo…</option>' : ''}${prods.map(p => `<option value="${p.id}" ${p.id === l.pid ? 'selected' : ''}>${esc(p.codigo)} · ${esc(p.nombre)}${p.tipo !== 'servicio' && kind === 'factura' ? ` (${p.stock || 0})` : ''}</option>`).join('')}</select>${l.pid ? '' : `<button type="button" class="btn sm" style="margin-top:4px" data-act="saveLineProd" data-i="${i}">Guardar como producto</button>`}</td>
   <td><input data-k="l.desc" data-i="${i}" id="l_desc_${i}" value="${esc(l.desc)}" placeholder="Descripción" aria-label="Descripción"></td>
   <td style="width:90px"><input type="number" inputmode="decimal" min="0" step="any" data-k="l.cant" data-i="${i}" id="l_cant_${i}" value="${l.cant}" aria-label="Cantidad"></td>
   <td style="width:120px"><input type="number" inputmode="decimal" min="0" step="any" data-k="l.precio" data-i="${i}" id="l_precio_${i}" value="${l.precio}" aria-label="${kind === 'compra' ? 'Costo' : 'Precio unitario'}"></td>
@@ -478,6 +478,7 @@ function edSet(t) {
   const ed = S.editor; if (!ed) return; const k = t.dataset.k; const d = ed.doc;
   if (k.startsWith('l.')) {
     const i = +t.dataset.i, f = k.slice(2), l = d.lineas[i]; if (!l) return;
+    if (f === 'pid' && t.value === '__new') { l.pid = ''; $('#lines').innerHTML = linesHTML(); newProdFromLine(i); return; }
     if (f === 'pid') {
       l.pid = t.value; const p = Store.col('productos')[t.value];
       if (p) { l.codigo = p.codigo; l.desc = p.nombre; l.precio = ed.kind === 'compra' ? (p.costo || 0) : (p.precio || 0); l.itbms = p.itbms != null ? p.itbms : cfg().itbms; } else { l.codigo = ''; }
@@ -488,6 +489,15 @@ function edSet(t) {
   }
   d[k] = (k === 'validez') ? num(t.value) : t.value;
   if (k === 'clienteId') { const c0 = Store.col('clientes')[t.value]; d.atencion = c0 && c0.contacto ? c0.contacto : ''; const ia = $('#d_atencion'); if (ia) ia.value = d.atencion; }
+}
+function newProdFromLine(i) {
+  const ed = S.editor; if (!ed) return; const l = ed.doc.lineas[i]; if (!l) return;
+  if (!canEditInv()) return toast('Tu rol no permite crear productos. Escribe la línea libre.', 'bad');
+  const nom = (l.desc || '').trim();
+  prodModal(null, { nombre: nom, precio: num(l.precio), itbms: num(l.itbms), tipo: nom ? 'servicio' : 'producto' }, nid => {
+    const p = Store.col('productos')[nid]; const L = S.editor && S.editor.doc.lineas[i]; if (!p || !L) return;
+    L.pid = nid; L.codigo = p.codigo; L.desc = p.nombre; L.precio = S.editor.kind === 'compra' ? (p.costo || 0) : (p.precio || 0); L.itbms = p.itbms != null ? p.itbms : cfg().itbms;
+  });
 }
 function validateDoc(d, kind) {
   const L = d.lineas.filter(usable);
@@ -777,8 +787,8 @@ LISTS.inventario = () => { const q = Q(), tab = curTab('inventario', 'productos'
   return tableHTML([['Código'], ['Nombre'], ['Tipo'], ['Costo', 'n'], ['Precio', 'n'], ['Existencia', 'n'], ['Estado'], ['']], rows, 'No hay productos todavía. Crea el primero con “Nuevo producto”.'); };
 VIEWS.inventario = () => { const val = r2(vals('productos').filter(p => p.tipo !== 'servicio').reduce((s, p) => s + (p.stock || 0) * (p.costo || 0), 0));
   return `${head('Inventario', `Valor al costo: <b>${money(val)}</b>${canEditInv() ? '' : ' · Tu rol solo permite consultar. Pide al administrador que agregue existencias.'}`, canEditInv() ? `<button class="btn pri" data-act="addInv">Agregar inventario</button><button class="btn" data-act="stockMov">Movimiento / devolución</button>${canDriveUp ? '<button class="btn" data-act="invDrive">Guardar control en Drive</button>' : ''}<button class="btn" data-act="newProd">Nuevo producto</button>` : '')}${tabsHTML('inventario', [['productos', 'Productos e insumos'], ['kardex', 'Kardex (movimientos)']])}${searchBar('Buscar por código, nombre o categoría')}<div id="list">${LISTS.inventario()}</div>`; };
-function prodModal(id) {
-  const p = id ? Store.col('productos')[id] : {};
+function prodModal(id, pre, after) {
+  const p = id ? Store.col('productos')[id] : (pre || {});
   openModal(id ? 'Editar producto' : 'Nuevo producto', `<div class="grid">
   ${F('Código (déjalo vacío para asignarlo solo)', 'codigo', p.codigo)}${F('Nombre', 'nombre', p.nombre, { req: 1 })}
   ${F('Tipo', 'tipo', p.tipo || 'producto', { type: 'select', opts: [['producto', 'Producto para la venta'], ['insumo', 'Insumo (se compra, no se vende)'], ['servicio', 'Servicio (sin inventario)']] })}${F('Categoría', 'categoria', p.categoria)}
@@ -793,7 +803,7 @@ function prodModal(id) {
       Object.assign(o, { codigo, nombre: d.nombre.trim(), tipo: d.tipo, categoria: d.categoria.trim(), unidad: d.unidad.trim(), costo: num(d.costo), precio: num(d.precio), itbms: d.itbms === '' ? null : num(d.itbms), minimo: num(d.minimo), activo: d.activo });
       const nid = id || uid(); await Store.put('productos', nid, o);
       if (!id && num(d.stock) > 0 && d.tipo !== 'servicio') await moveStock(nid, num(d.stock), 'inicial', '', 'Existencia inicial');
-      toast('Producto guardado');
+      toast('Producto guardado'); if (after) after(nid);
     }
   });
 }
@@ -1053,7 +1063,7 @@ const A = {
   print: () => { try { window.print(); } catch (e) { toast('Descarga el PDF para imprimir.', 'bad'); } },
   newNc: t => { const id = t.dataset.id; closeModalSilent(); setTimeout(() => ncModal(id), 0); }, pickNc: () => pickNc(),
   markPaid: t => markPaid(t.dataset.id),
-  newProd: () => prodModal(null), editProd: t => prodModal(t.dataset.id), stockMov: t => stockModal(t.dataset.id), addInv: () => stockModal(null, 'entrada'),
+  newProd: () => prodModal(null), saveLineProd: t => { const l = S.editor && S.editor.doc.lineas[+t.dataset.i]; if (!l || !(l.desc || '').trim()) return toast('Escribe primero la descripción de la línea.', 'bad'); newProdFromLine(+t.dataset.i); }, editProd: t => prodModal(t.dataset.id), stockMov: t => stockModal(t.dataset.id), addInv: () => stockModal(null, 'entrada'),
   newProv: () => provModal(null), editProv: t => provModal(t.dataset.id), viewCompra: t => compraDetail(t.dataset.id),
   payCompra: async t => { const o = cl(Store.col('compras')[t.dataset.id]); o.estadoPago = 'pagada'; o.fechaPago = today(); await Store.put('compras', t.dataset.id, o); toast('Compra marcada como pagada'); },
   voidCompra: t => { const c = Store.col('compras')[t.dataset.id]; openModal(`Anular ${c.numero}`, `<p style="margin:0">Se quitará del libro de compras y las cantidades que entraron al inventario vuelven a salir. ¿Continuar?</p>`, { saveText: 'Anular compra', onSave: async () => { for (const l of c.lineas) if (l.pid) { const p = Store.col('productos')[l.pid]; if (p && p.tipo !== 'servicio') await moveStock(l.pid, -l.cant, 'anulacion_compra', c.numero, ''); } const o = cl(c); o.anulada = true; await Store.put('compras', t.dataset.id, o); toast('Compra anulada'); } }); },
