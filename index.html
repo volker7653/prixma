@@ -171,7 +171,7 @@ const logoImg = (cls, alt) => `<img class="${cls}" src="${LOGO}" alt="${esc(alt 
 /* ============ utilidades ============ */
 const inArtifact = typeof (window.claude && window.claude.use) === 'function';
 /* ============ Modo Google Drive (base de datos en la carpeta de Drive) ============ */
-const GD = { clientId: 'PEGA_AQUI_TU_ID_DE_CLIENTE', folderId: '1Pofx54lI79NC6rjIFxywxE9UAEx18DuC', scope: 'https://www.googleapis.com/auth/drive', api: window.__GD_API || 'https://www.googleapis.com', token: '', exp: 0 };
+const GD = { clientId: '627850597380-n5oh6evpbov8ahtlkopvqodqsj3o0k29.apps.googleusercontent.com', folderId: '1Pofx54lI79NC6rjIFxywxE9UAEx18DuC', scope: 'https://www.googleapis.com/auth/drive', api: window.__GD_API || 'https://www.googleapis.com', token: '', exp: 0 };
 const driveMode = !inArtifact && !!GD.clientId && !/^PEGA/.test(GD.clientId);
 const canDriveUp = inArtifact || driveMode;
 const $ = (s, r = document) => r.querySelector(s);
