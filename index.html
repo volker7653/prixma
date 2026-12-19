@@ -570,10 +570,39 @@ function docHTML(kind, d) {
   <div class="tt"><div>Subtotal<span>${sign < 0 ? '-' : ''}${money(d.subtotal)}</span></div><div>ITBMS<span>${sign < 0 ? '-' : ''}${money(d.itbms)}</span></div><div class="g">Total<span>${sign < 0 ? '-' : ''}${money(d.total)}</span></div></div>
   ${d.notas ? `<div class="foot"><b>Notas:</b> ${esc(d.notas)}</div>` : ''}<div class="foot">${esc(c.pie)}</div></div>`;
 }
+function orderHTML(d) {
+  const c = cfg(), cli = d.cli || {};
+  return `<div class="paper" id="paper"><div class="ph"><div class="co">${logoImg('logo-doc')}<div><h2>${esc(c.empresa)}</h2></div></div>
+  <div class="tag">ORDEN DE PRODUCCIÓN<div style="font-size:15px">Factura ${esc(d.numero)}</div><div style="font-size:12px;font-weight:400">Fecha: ${fmtDate(d.fecha)}</div></div></div>
+  <div class="box"><b>${esc(cli.nombre || 'Consumidor final')}</b>${d.atencion ? `<div>Atención: ${esc(d.atencion)}</div>` : ''}</div>
+  ${d.descripcion ? `<div class="box" style="white-space:pre-wrap"><b>Descripción del trabajo</b><br>${esc(d.descripcion)}</div>` : ''}
+  <table><thead><tr><th class="n">Cant.</th><th>Descripción</th></tr></thead><tbody>${d.lineas.map(l => `<tr><td class="n">${l.cant}</td><td>${esc(l.desc)}</td></tr>`).join('')}</tbody></table>
+  ${d.notas ? `<div class="foot"><b>Notas:</b> ${esc(d.notas)}</div>` : ''}<div class="foot">Documento interno de producción. No contiene precios.</div></div>`;
+}
+function makeOrderPDF(d) {
+  if (!(window.jspdf && window.jspdf.jsPDF)) { toast('El generador de PDF no cargó. Revisa la conexión.', 'bad'); return null; }
+  const doc = new window.jspdf.jsPDF({ unit: 'mm', format: 'a4' }), W = 210, M = 14, c = cfg(), cli = d.cli || {};
+  const lg = curLogo(); let lw = 34, lh = 34 * lg.r; if (lh > 26) { lh = 26; lw = 26 / lg.r; } try { doc.addImage(lg.u, 'JPEG', M, 10, lw, lh); } catch (e) { }
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(16); doc.text(c.empresa, M + lw + 4, 18);
+  doc.setFontSize(14); doc.text('ORDEN DE PRODUCCIÓN', W - M, 16, { align: 'right' }); doc.setFontSize(11); doc.text('Factura ' + d.numero, W - M, 22, { align: 'right' }); doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.text('Fecha: ' + fmtDate(d.fecha), W - M, 27, { align: 'right' });
+  let y = 42; doc.setFontSize(11); doc.setFont('helvetica', 'bold'); doc.text(cli.nombre || 'Consumidor final', M, y); y += 5; doc.setFont('helvetica', 'normal'); doc.setFontSize(9);
+  if (d.atencion) { doc.text('Atención: ' + d.atencion, M, y); y += 5; } y += 2;
+  const para = (t, h) => { if (h) { doc.setFont('helvetica', 'bold'); doc.text(h, M, y); y += 4.5; doc.setFont('helvetica', 'normal'); } doc.splitTextToSize(String(t), W - 2 * M).forEach(x => { if (y > 275) { doc.addPage(); y = 20; } doc.text(x, M, y); y += 4.4; }); y += 3; };
+  if (d.descripcion) para(d.descripcion, 'Descripción del trabajo');
+  doc.setFillColor(238, 240, 246); doc.rect(M, y, W - 2 * M, 7, 'F'); doc.setFont('helvetica', 'bold'); doc.text('CANT.', M + 2, y + 4.8); doc.text('DESCRIPCIÓN', M + 24, y + 4.8); y += 11; doc.setFont('helvetica', 'normal'); doc.setFontSize(10);
+  d.lineas.forEach(l => { const ls = doc.splitTextToSize(String(l.desc || ''), W - 2 * M - 26); if (y + ls.length * 4.8 > 280) { doc.addPage(); y = 20; } doc.text(String(l.cant), M + 2, y); ls.forEach((x, i) => doc.text(x, M + 24, y + i * 4.8)); y += ls.length * 4.8 + 2.5; doc.setDrawColor(220); doc.line(M, y - 2, W - M, y - 2); });
+  doc.setFontSize(9); y += 3; if (d.notas) para(d.notas, 'Notas');
+  doc.setTextColor(120); doc.text('Documento interno de producción. No contiene precios.', M, 288); doc.setTextColor(0);
+  return doc;
+}
+function orderModal(id) {
+  const d = findDoc('factura', id); if (!d) return;
+  openModal(`Orden de producción · ${d.numero}`, `<div class="dbar noprint"><button type="button" class="btn pri" data-act="ordenPdf" data-id="${id}">Descargar PDF sin precios</button></div>${orderHTML(d)}`, { wide: true, noFooter: true, noFocus: true });
+}
 function viewDoc(kind, id) {
   const d = findDoc(kind, id); if (!d) return;
   const f = kind === 'factura';
-  openModal(`${TIT[kind]} ${d.numero}`, `<div class="dbar noprint"><button type="button" class="btn" data-act="pdf" data-kind="${kind}" data-id="${id}">Descargar PDF</button>${inArtifact ? `<button type="button" class="btn" data-act="mailDoc" data-kind="${kind}" data-id="${id}">Enviar por correo</button>` : ''}${canDriveUp ? `<button type="button" class="btn" data-act="driveDoc" data-kind="${kind}" data-id="${id}">${d.drive ? 'Volver a guardar en Drive' : 'Guardar en Drive'}</button>` : ''}${inArtifact ? '' : '<button type="button" class="btn" data-act="print">Imprimir</button>'}${f && can('notas') ? `<button type="button" class="btn" data-act="newNc" data-id="${id}">Nota de crédito</button>` : ''}${kind === 'cotizacion' && d.estado !== 'facturada' ? `<button type="button" class="btn pri" data-act="cotFacturar" data-id="${id}">Aprobada: convertir en factura</button>` : ''}</div>${docHTML(kind, d)}`, { wide: true, noFooter: true, noFocus: true });
+  openModal(`${TIT[kind]} ${d.numero}`, `<div class="dbar noprint"><button type="button" class="btn" data-act="pdf" data-kind="${kind}" data-id="${id}">Descargar PDF</button>${inArtifact ? `<button type="button" class="btn" data-act="mailDoc" data-kind="${kind}" data-id="${id}">Enviar por correo</button>` : ''}${canDriveUp ? `<button type="button" class="btn" data-act="driveDoc" data-kind="${kind}" data-id="${id}">${d.drive ? 'Volver a guardar en Drive' : 'Guardar en Drive'}</button>` : ''}${inArtifact ? '' : '<button type="button" class="btn" data-act="print">Imprimir</button>'}${f ? `<button type="button" class="btn" data-act="orden" data-id="${id}">Orden de producción (sin precios)</button>` : ''}${f && can('notas') ? `<button type="button" class="btn" data-act="newNc" data-id="${id}">Nota de crédito</button>` : ''}${kind === 'cotizacion' && d.estado !== 'facturada' ? `<button type="button" class="btn pri" data-act="cotFacturar" data-id="${id}">Aprobada: convertir en factura</button>` : ''}</div>${docHTML(kind, d)}`, { wide: true, noFooter: true, noFocus: true });
 }
 async function saveFile(name, data) {
   if (dl) { try { await dl.save({ filename: name, data }); return; } catch (e) { if (e && e.code === 'declined') return; if (e && e.code !== 'unavailable' && e.code !== 'not_granted') { toast('No se pudo guardar el archivo', 'bad'); return; } } }
@@ -739,7 +768,7 @@ LISTS.facturas = () => { const q = Q(), est = S.q.facEst || '';
   S.csv = [['Fecha', 'Número', 'N.º del cliente', 'Cliente', 'Cédula', 'RUC', 'DV', 'Subtotal', 'ITBMS', 'Total', 'Pago', 'Etapa'], ...arr.map(f => [f.fecha, f.numero, f.nCliente || '', f.cli.nombre, f.cli.cedula || '', f.cli.ruc || '', f.cli.dv || '', f.subtotal, f.itbms, f.total, f.estadoPago, f.etapa === 'produccion' ? 'En producción' : f.etapa === 'cobrar' ? 'Para cobrar' : ''])]; S.csvName = 'consulta-facturas';
   const rows = arr.map(f => { const e = facEstado(f);
     return `<tr><td><a href="#" data-act="view" data-kind="factura" data-id="${f.id}"><b>${esc(f.numero)}</b></a>${f.nCliente ? `<div class="muted small">n.º ${f.nCliente} del cliente</div>` : ''}</td><td>${fmtDate(f.fecha)}</td><td>${esc(f.cli.nombre)}</td><td class="n">${money(f.total)}</td><td>${f.estadoPago === 'pendiente' ? badge('Pendiente', 'warn') : badge('Pagada', 'good')} ${etapaBadge(f)} ${e ? badge(e === 'total' ? 'Con NC total' : 'Con NC parcial', 'bad') : ''}</td>
-    <td class="acts"><button class="btn sm" data-act="view" data-kind="factura" data-id="${f.id}">Ver / PDF</button>${f.etapa === 'produccion' ? `<button class="btn sm" data-act="setEtapa" data-e="cobrar" data-id="${f.id}">Pasar a por cobrar</button>` : ''}${f.etapa ? `<button class="btn sm" data-act="setEtapa" data-e="" data-id="${f.id}">Entregada</button>` : ''}${f.estadoPago === 'pendiente' ? `<button class="btn sm" data-act="markPaid" data-id="${f.id}">Cobrar</button>` : ''}${can('notas') && e !== 'total' ? `<button class="btn sm" data-act="newNc" data-id="${f.id}">Nota de crédito</button>` : ''}</td></tr>`; });
+    <td class="acts"><button class="btn sm" data-act="view" data-kind="factura" data-id="${f.id}">Ver / PDF</button>${f.etapa === 'produccion' ? `<button class="btn sm pri" data-act="orden" data-id="${f.id}">Orden de producción</button>` : ''}${f.etapa === 'produccion' ? `<button class="btn sm" data-act="setEtapa" data-e="cobrar" data-id="${f.id}">Pasar a por cobrar</button>` : ''}${f.etapa ? `<button class="btn sm" data-act="setEtapa" data-e="" data-id="${f.id}">Entregada</button>` : ''}${f.estadoPago === 'pendiente' ? `<button class="btn sm" data-act="markPaid" data-id="${f.id}">Cobrar</button>` : ''}${can('notas') && e !== 'total' ? `<button class="btn sm" data-act="newNc" data-id="${f.id}">Nota de crédito</button>` : ''}</td></tr>`; });
   return sumTiles('Facturas en la consulta', arr) + tableHTML([['Número'], ['Fecha'], ['Cliente'], ['Total', 'n'], ['Estado'], ['']], rows, 'No hay facturas con ese filtro.'); };
 VIEWS.facturas = () => S.editor && S.editor.kind === 'factura' ? editorHTML() : `${head('Facturas', 'Consulta por fecha, cliente o estado. Cada factura tiene un número consecutivo y uno propio dentro del cliente', `<button class="btn" data-act="csv">Descargar consulta (CSV)</button><button class="btn pri" data-act="newFac">Nueva factura</button>`)}${rngBar('facturas')}${searchBar('Buscar por número, cliente, cédula o RUC', `<select id="facEst" aria-label="Filtrar"><option value="">Todas</option><option value="pendiente" ${S.q.facEst === 'pendiente' ? 'selected' : ''}>Pendientes de cobro</option><option value="produccion" ${S.q.facEst === 'produccion' ? 'selected' : ''}>En proceso de producción</option><option value="cobrar" ${S.q.facEst === 'cobrar' ? 'selected' : ''}>Para cobrar</option><option value="nc" ${S.q.facEst === 'nc' ? 'selected' : ''}>Con nota de crédito</option></select>`)}<div id="list">${LISTS.facturas()}</div>`;
 function markPaid(id) {
@@ -1126,6 +1155,8 @@ const A = {
   print: () => { try { window.print(); } catch (e) { toast('Descarga el PDF para imprimir.', 'bad'); } },
   newNc: t => { const id = t.dataset.id; closeModalSilent(); setTimeout(() => ncModal(id), 0); }, pickNc: () => pickNc(),
   markPaid: t => markPaid(t.dataset.id),
+  orden: t => orderModal(t.dataset.id),
+  ordenPdf: async t => { const d = findDoc('factura', t.dataset.id); const doc = makeOrderPDF(d); if (!doc) return; const nm = `ORDEN-${d.numero}.pdf`, buf = doc.output('arraybuffer'); await saveFile(nm, buf); await toDriveCopy('driveFacturas', nm, new Uint8Array(buf), 'application/pdf'); },
   setEtapa: async t => { const o = cl(Store.col('facturas')[t.dataset.id]); o.etapa = t.dataset.e || ''; await Store.put('facturas', t.dataset.id, o); toast(o.etapa === 'cobrar' ? 'Factura lista para cobrar' : o.etapa ? 'Factura en producción' : 'Factura marcada como entregada'); },
   newProd: () => prodModal(null), saveLineProd: t => { const l = S.editor && S.editor.doc.lineas[+t.dataset.i]; if (!l || !(l.desc || '').trim()) return toast('Escribe primero la descripción de la línea.', 'bad'); newProdFromLine(+t.dataset.i); }, editProd: t => prodModal(t.dataset.id), stockMov: t => stockModal(t.dataset.id), addInv: () => stockModal(null, 'entrada'),
   newProv: () => provModal(null), editProv: t => provModal(t.dataset.id), viewCompra: t => compraDetail(t.dataset.id),
