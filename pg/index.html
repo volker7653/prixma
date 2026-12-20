@@ -1596,7 +1596,7 @@ const sbBase = () => window.__SB_API || SB.url;
 async function sbAuth(body, grant) {
   const r = await fetch(sbBase() + '/auth/v1/token?grant_type=' + grant, { method: 'POST', headers: { apikey: SB.key, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   const j = await r.json().catch(() => ({}));
-  if (!r.ok || !j.access_token) throw new Error(r.status === 400 ? 'La clave de la base de datos no es correcta.' : (j.msg || j.error_description || 'No se pudo conectar con la base de datos.'));
+  if (!r.ok || !j.access_token) { const why = j.msg || j.error_description || j.message || ''; throw new Error(r.status === 400 && /invalid login|credentials/i.test(why) ? 'La clave de la base de datos no es correcta.' : 'Supabase respondió: ' + (why || ('error ' + r.status)) + ' (' + (j.error_code || j.error || r.status) + ')'); }
   SB.token = j.access_token; SB.refresh = j.refresh_token || ''; SB.exp = Date.now() + (j.expires_in || 3600) * 1000 - 60000; return j;
 }
 let sbRen = null;
