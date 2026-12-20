@@ -1334,9 +1334,36 @@ AFTER.config = () => {
 VIEWS.respaldo = () => { const n = COLS.filter(c => c !== 'counters' && c !== 'locks').map(c => [c, Object.keys(Store.col(c)).length]);
   return `${head('Respaldo y migración', 'Lleva toda la información a otro lugar o recupérala cuando la necesites')}
   <div class="card" style="display:flex;flex-direction:column;gap:12px"><h2>Descargar copia completa</h2><p class="muted" style="margin:0">Un archivo con clientes, inventario, documentos, usuarios, configuración y los contadores de numeración. Guárdalo en tu Google Drive, en la carpeta <b>prixma art base de datos</b>.</p><div><button class="btn pri" data-act="exportAll">Descargar respaldo (.json)</button></div></div>
+  <div class="card" style="display:flex;flex-direction:column;gap:12px"><h2>Exportar como base de datos (SQL)</h2><p class="muted" style="margin:0">Un archivo .sql con tablas ordenadas (clientes, facturas y sus líneas, abonos, cotizaciones, órdenes, inventario, kardex, contabilidad…). Se abre en SQLite, PostgreSQL o MySQL, y sirve para llevar tus datos a otro sistema o hacer consultas propias. No incluye contraseñas, logo ni fotos.</p><div><button class="btn" data-act="exportSQL">Descargar base de datos (.sql)</button></div></div>
   <div class="card" style="display:flex;flex-direction:column;gap:12px"><h2>Restaurar o migrar</h2><p class="muted" style="margin:0">Carga un respaldo en este sistema. Los registros con el mismo identificador se sobrescriben y los demás se agregan; no se borra nada.</p><label class="f"><span>Archivo de respaldo</span><input type="file" id="impf" accept=".json,application/json"></label><div><button class="btn" data-act="importAll">Importar respaldo</button></div></div>
   <div class="card" style="display:flex;flex-direction:column;gap:12px"><h2>Mantenimiento</h2><p class="muted" style="margin:0">Si sospechas que una existencia no cuadra, recalcúlala sumando todos los movimientos del kardex.</p><div><button class="btn" data-act="recalc">Recalcular existencias</button></div></div>
   <div class="tiles">${n.map(([c, k]) => `<div class="tile"><span>${c}</span><b>${k}</b></div>`).join('')}</div>`; };
+function sqlDump() {
+  const nm0 = x => String(x).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9_]/g, '_').replace(/^(\d)/, '_$1').toLowerCase();
+  const RES = new Set(['desc', 'order', 'group', 'user', 'to', 'from', 'check', 'default', 'primary', 'references', 'limit', 'index', 'key', 'table', 'values', 'select', 'all', 'case', 'end', 'in', 'is', 'as', 'by', 'on', 'or', 'and', 'not', 'null', 'unique', 'where', 'update', 'delete', 'insert', 'into']);
+  const nm = x => { const r = nm0(x); return RES.has(r) ? r + '_' : r; };
+  const isSc = v => v === null || ['string', 'number', 'boolean'].includes(typeof v);
+  const q = v => v === null || v === undefined ? 'NULL' : typeof v === 'boolean' ? (v ? 1 : 0) : typeof v === 'number' ? (isFinite(v) ? String(v) : 'NULL') : (v.length > 4000 ? 'NULL' : "'" + v.replace(/'/g, "''") + "'");
+  const tables = {}; const add = (t, row) => { (tables[t] = tables[t] || []).push(row); };
+  const flat = (o, pre = '') => { const r = {}, kids = {}; Object.entries(o || {}).forEach(([k, v]) => { if (k.startsWith('_')) return; const key = nm(pre + k); if (isSc(v)) r[key] = v; else if (Array.isArray(v)) { if (v.length && v.every(x => x && typeof x === 'object' && !Array.isArray(x))) kids[key] = v; else if (v.length) r[key] = JSON.stringify(v); } else if (typeof v === 'object' && !pre) { const f = flat(v, k + '_'); Object.assign(r, f.r); Object.entries(f.kids).forEach(([a, b]) => { kids[a] = b; }); } else if (v) r[key] = JSON.stringify(v); }); return { r, kids }; };
+  COLS.filter(c => c !== 'counters' && c !== 'locks').forEach(c => {
+    Object.entries(Store.col(c)).forEach(([id, d]) => {
+      if (c === 'users') d = Object.assign({}, d, { salt: undefined, hash: undefined });
+      if (c === 'settings') d = Object.assign({}, d, { logo: undefined, logoR: undefined });
+      const { r, kids } = flat(d); delete r.id; add(c, Object.assign({ id }, r));
+      Object.entries(kids).forEach(([k, arr]) => arr.forEach((it, i) => { const f = flat(it); delete f.r.id; add(c + '_' + k, Object.assign({ doc_id: id, n: i + 1 }, f.r)); }));
+    });
+  });
+  const out = [`-- Base de datos Prixma Art · exportada ${new Date().toISOString()}`, '-- Compatible con SQLite, PostgreSQL y MySQL (tipos básicos). Fechas en formato AAAA-MM-DD.', 'BEGIN TRANSACTION;'];
+  Object.entries(tables).forEach(([t, rows]) => {
+    const cols = []; rows.forEach(r => Object.keys(r).forEach(k => { if (!cols.includes(k)) cols.push(k); }));
+    const ty = k => { let int = true, num_ = true, any = false; rows.forEach(r => { const v = r[k]; if (v === undefined || v === null) return; any = true; if (typeof v === 'boolean') return; if (typeof v !== 'number') { int = false; num_ = false; } else if (!Number.isInteger(v)) int = false; }); return !any ? 'TEXT' : int ? 'BIGINT' : num_ ? 'DOUBLE PRECISION' : 'TEXT'; };
+    out.push(`CREATE TABLE ${t} (${cols.map(k => `${k} ${k === 'id' ? 'VARCHAR(40) PRIMARY KEY' : ty(k)}`).join(', ')});`);
+    rows.forEach(r => out.push(`INSERT INTO ${t} (${cols.join(', ')}) VALUES (${cols.map(k => q(r[k])).join(', ')});`));
+  });
+  out.push('COMMIT;'); return out.join('\n') + '\n';
+}
+async function exportSQL() { const txt = sqlDump(), nm = `base-de-datos-prixma-${today()}.sql`; await saveFile(nm, txt); await toDriveCopy('driveRespaldos', nm, txt, 'application/sql'); }
 async function exportAll() { const out = { app: 'prixma', version: 1, exportado: new Date().toISOString(), data: {} }; COLS.filter(c => c !== 'locks').forEach(c => { out.data[c] = Store.col(c); }); const txt = JSON.stringify(out), nm = `respaldo-prixma-${today()}.json`; await saveFile(nm, txt); await toDriveCopy('driveRespaldos', nm, txt, 'application/json'); }
 async function importAll() {
   const f = $('#impf') && $('#impf').files[0]; if (!f) return toast('Elige primero un archivo de respaldo.', 'bad');
@@ -1391,7 +1418,7 @@ const A = {
   perMes: () => { S.per = { d: monthStart(), h: today() }; render(); }, perAnio: () => { S.per = { d: today().slice(0, 4) + '-01-01', h: today() }; render(); },
   csv: () => saveCSV((S.csvName || 'reporte') + '-' + today() + '.csv', S.csv || [], S.view === 'contabilidad' && curTab('contabilidad', 'resumen') === 'recibidas' ? 'driveRecibidas' : CSVF[S.view]),
   newUser: () => userModal(null), editUser: t => userModal(t.dataset.id),
-  exportAll: () => exportAll(), importAll: () => importAll(), recalc: () => recalc(),
+  exportAll: () => exportAll(), exportSQL: () => exportSQL(), importAll: () => importAll(), recalc: () => recalc(),
   rngSet: t => { const r = rngOf(S.view), p = t.dataset.p; if (p === 'hoy') { r.d = r.h = today(); } else if (p === 'mes') { r.d = monthStart(); r.h = today(); } else if (p === 'anio') { r.d = today().slice(0, 4) + '-01-01'; r.h = today(); } else { r.d = ''; r.h = ''; } render(); },
   perTodo: () => { S.per = { d: '1900-01-01', h: today() }; render(); },
   newAsiento: () => asientoModal(),
