@@ -1456,6 +1456,9 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && S.modal) c
 function loadGIS() { return new Promise((res, rej) => { if (window.google && google.accounts && google.accounts.oauth2) return res(); const s = document.createElement('script'); s.src = 'https://accounts.google.com/gsi/client'; s.async = true; s.onload = () => res(); s.onerror = () => rej(new Error('No se pudo cargar el inicio de sesión de Google. Revisa tu conexión.')); document.head.appendChild(s); }); }
 let tokClient = null, tokWait = null, refreshing = null;
 function askToken(prompt) {
+  return loadGIS().then(() => askToken0(prompt));
+}
+function askToken0(prompt) {
   return new Promise((res, rej) => {
     if (!tokClient) tokClient = google.accounts.oauth2.initTokenClient({
       client_id: GD.clientId, scope: GD.scope, hint: (() => { try { return localStorage.getItem('prixma_gd_hint') || undefined; } catch (e) { return undefined; } })(),
