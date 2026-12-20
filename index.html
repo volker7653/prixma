@@ -760,7 +760,7 @@ VIEWS.resumen = () => {
 };
 
 /* ---- Inicio limpio: logo y botones ---- */
-const HOME = [['facturas', 'Facturas', 'Emitir y consultar', 'var(--p1)'], ['cotizaciones', 'Cotizaciones', 'Presupuestos para clientes', 'var(--p1)'], ['notas', 'Notas de crédito', 'Devoluciones y ajustes', 'var(--p1)'], ['clientes', 'Clientes', 'Cédula, RUC y historial', 'var(--p4)'],
+const HOME = [['facturas', 'Facturas', 'Emitir y consultar', 'var(--p1)'], ['cotizaciones', 'Cotizaciones', 'Presupuestos para clientes', 'var(--p1)'], ['cotizaciones', 'Órdenes de trabajo y proceso', 'Sin precios y con precios', 'var(--p1)', 'orden'], ['notas', 'Notas de crédito', 'Devoluciones y ajustes', 'var(--p1)'], ['clientes', 'Clientes', 'Cédula, RUC y historial', 'var(--p4)'],
 ['inventario', 'Inventario', 'Agregar y ver existencias', 'var(--p3)'], ['compras', 'Compras e insumos', 'Proveedores y compras', 'var(--p3)'], ['caja', 'Caja menuda', 'Ingresos y gastos', 'var(--p2)'], ['contabilidad', 'Contabilidad', 'Diario, mayor y balances', 'var(--p2)'],
 ['resumen', 'Resumen', 'Ventas del mes y alertas', 'var(--p4)'], ['usuarios', 'Usuarios', 'Crear y administrar accesos', 'var(--accent)'], ['config', 'Configuración', 'Nombre, ITBMS y datos', 'var(--accent)'], ['respaldo', 'Respaldo', 'Copia y migración', 'var(--accent)']];
 VIEWS.inicio = () => {
@@ -768,7 +768,7 @@ VIEWS.inicio = () => {
   return `<div class="home"><div class="hbar"><span><b>${esc(S.user.nombre)}</b> · ${ROLES[S.user.rol]}</span><button type="button" class="btn sm" data-act="myPw">Contraseña</button><button type="button" class="btn sm" data-act="logout">Salir</button><span class="net ${Store.db ? '' : 'loc'}">${Store.db ? 'En línea' : 'Local'}</span></div>
   <div class="hero">${logoImg('logo-hero')}<h1 class="sr">${esc(c.sistema)}</h1>${c.empresa !== c.sistema ? `<p>${esc(c.empresa)}</p>` : ''}
   <div class="hgo"><button type="button" class="btn pri" data-act="newFac">Nueva factura</button><button type="button" class="btn" data-act="newCot">Nueva cotización</button></div></div>
-  <div class="hgrid">${HOME.filter(h => can(h[0])).map(h => `<button type="button" class="hb" style="--c:${h[3]}" data-act="go" data-v="${h[0]}"><b>${h[1]}</b><span>${h[2]}</span></button>`).join('')}</div></div>`;
+  <div class="hgrid">${HOME.filter(h => can(h[0])).map(h => `<button type="button" class="hb" style="--c:${h[3]}" data-act="go" data-v="${h[0]}" ${h[4] ? `data-tab="${h[4]}"` : 'data-tab="vigentes"'}><b>${h[1]}</b><span>${h[2]}</span></button>`).join('')}</div></div>`;
 };
 
 /* ---- Clientes ---- */
@@ -1271,7 +1271,7 @@ async function recalc() { const sum = {}; vals('kardex').forEach(k => { sum[k.pi
 
 /* ============ acciones ============ */
 const A = {
-  go: t => { S.view = t.dataset.v; S.editor = null; S.stale = false; render(); window.scrollTo(0, 0); },
+  go: t => { S.view = t.dataset.v; if (t.dataset.v === 'cotizaciones' && t.dataset.tab) S.tab.cotizaciones = t.dataset.tab; S.editor = null; S.stale = false; render(); window.scrollTo(0, 0); },
   tab: t => { S.tab[t.dataset.v] = t.dataset.k; render(); },
   mclose: () => closeModal(),
   logout: () => logout(),
