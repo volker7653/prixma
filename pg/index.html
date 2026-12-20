@@ -485,8 +485,15 @@ function lineRow(l, i, kind) {
   <td><button type="button" class="ic" data-act="delLine" data-i="${i}" aria-label="Quitar línea">×</button></td></tr>`;
 }
 function linesHTML() { const ed = S.editor; return `<div class="tw"><table style="min-width:780px"><thead><tr><th>Producto</th><th>Descripción</th><th class="n">Cant.</th><th class="n">${ed.kind === 'compra' ? 'Costo unit.' : 'Precio unit.'}</th><th>ITBMS</th><th class="n">Importe</th><th></th></tr></thead><tbody>${ed.doc.lineas.map((l, i) => lineRow(l, i, ed.kind)).join('')}</tbody></table></div>`; }
-function totHTML() { const d = S.editor.doc, p = pctOf(d), t = calc(d.lineas.filter(usable), null, p); return `<div>Subtotal<span>${money(t.bruto)}</span></div>${t.descuento > 0 ? `<div>Descuento ${p}%<span>-${money(t.descuento)}</span></div>` : ''}<div>ITBMS<span>${money(t.itbms)}</span></div><div class="g">Total<span>${money(t.total)}</span></div>`; }
+function totHTML(Lx) { const d = S.editor.doc, p = pctOf(d), t = calc(Lx || d.lineas.filter(usable), null, p); return `<div>Subtotal (sin ITBMS)<span>${money(t.bruto)}</span></div>${t.descuento > 0 ? `<div>Descuento ${p}%<span>-${money(t.descuento)}</span></div>` : ''}<div>ITBMS<span>${money(t.itbms)}</span></div><div class="g">Total<span>${money(t.total)}</span></div>`; }
 function refreshTot() { const tt = $('#tot'); if (tt) tt.innerHTML = totHTML(); const f = $('#d_totfinal'); if (f && document.activeElement !== f) { const d = S.editor.doc; f.value = calc(d.lineas.filter(usable), null, pctOf(d)).total.toFixed(2); } }
+function previewTot(T) {
+  const d = S.editor.doc, p = pctOf(d), L = d.lineas.filter(usable); const tt = $('#tot'); if (!tt || !L.length || !(T >= 0)) return;
+  const cur = calc(L, null, p).total; let L2;
+  if (cur > 0) { const f = T / cur; L2 = L.map(l => Object.assign({}, l, { precio: num(l.precio) * f })); }
+  else if (L.length === 1) { const l = L[0]; L2 = [Object.assign({}, l, { precio: T / (1 + num(l.itbms) / 100) / (1 - p / 100) / qty(l) })]; } else return;
+  tt.innerHTML = totHTML(L2);
+}
 function applyTotal(T) {
   const d = S.editor.doc, p = pctOf(d), L = d.lineas.filter(usable); if (!(T >= 0) || !L.length) return;
   const cur = calc(L, null, p).total;
@@ -533,7 +540,7 @@ function edSet(t, ev) {
     if (f === 'desc') l.desc = t.value; else l[f] = num(t.value);
     const lt = $('#lt_' + i); if (lt) lt.textContent = money(qty(l) * num(l.precio)); refreshTot(); return;
   }
-  if (k === 'totalFinal') { if (ev && ev.type === 'change') applyTotal(num(t.value)); return; }
+  if (k === 'totalFinal') { if (ev && ev.type === 'change') applyTotal(num(t.value)); else previewTot(num(t.value)); return; }
   d[k] = (k === 'validez') ? num(t.value) : t.value;
   if (k === 'descSel' || k === 'descOtro') { refreshTot(); return; }
   if (k === 'modoPrecio') { const tt = $('#tot'); if (tt) tt.innerHTML = totHTML(); }
