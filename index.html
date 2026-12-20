@@ -587,14 +587,14 @@ async function edSave() {
 
 /* ============ vista previa, PDF, impresión ============ */
 function findDoc(kind, id) { return Store.col(kind === 'factura' ? 'facturas' : kind === 'cotizacion' ? 'cotizaciones' : 'notas')[id]; }
-function docHTML(kind, d) {
+function docHTML(kind, d, titulo) {
   const c = cfg(), cli = d.cli || {}; const idl = [cli.cedula && 'Cédula: ' + cli.cedula, cli.ruc && 'RUC: ' + cli.ruc + (cli.dv ? ' DV ' + cli.dv : '')].filter(Boolean).join(' · ');
   const modo = 'mas', fin = false, dg = false;
   const rows = d.lineas.map(l => `<tr><td class="n">${l.cant}</td><td>${esc(l.desc)}</td><td class="n">${money(l.precio)}</td>${fin ? '' : `<td class="n">${l.itbms}%</td>`}<td class="n">${money(r2(l.cant * l.precio))}</td></tr>`).join('');
   const sign = kind === 'nota' ? -1 : 1;
   const extra = kind === 'nota' ? `Afecta la factura <b>${esc(d.facturaNumero)}</b> · Motivo: ${esc(d.motivo)}${d.detalle ? ' — ' + esc(d.detalle) : ''}` : kind === 'cotizacion' ? `Válida por ${d.validez} días desde la fecha de emisión` : `Pago: ${esc(({ efectivo: 'Efectivo', tarjeta: 'Tarjeta', transferencia: 'Transferencia', yappy: 'Yappy', cheque: 'Cheque', credito: 'Crédito' })[d.formaPago] || '')}`;
   return `<div class="paper" id="paper"><div class="ph"><div class="co">${logoImg('logo-doc')}<div><h2>${esc(c.empresa)}</h2>${c.ruc ? `<div>RUC ${esc(c.ruc)}${c.dv ? ' DV ' + esc(c.dv) : ''}</div>` : ''}${c.direccion ? `<div>${esc(c.direccion)}</div>` : ''}<div>${esc([c.telefono, c.email].filter(Boolean).join(' · '))}</div></div></div>
-  <div class="tag">${TIT[kind].toUpperCase()}<div style="font-size:15px">${esc(d.numero)}</div><div style="font-size:12px;font-weight:400">Fecha: ${fmtDate(d.fecha)}</div></div></div>
+  <div class="tag">${(titulo || TIT[kind]).toUpperCase()}<div style="font-size:15px">${esc(d.numero)}</div><div style="font-size:12px;font-weight:400">Fecha: ${fmtDate(d.fecha)}</div></div></div>
   <div class="box"><b>${esc(cli.nombre || 'Consumidor final')}</b>${cli.codigo ? ` <span style="color:#5b6074">(${esc(cli.codigo)})</span>` : ''}<div>${esc(idl)}</div>${d.atencion ? `<div>Atención: ${esc(d.atencion)}</div>` : ''}${cli.ubicacion ? `<div>${esc(cli.ubicacion)}</div>` : ''}${cli.telefono ? `<div>Tel. ${esc(cli.telefono)}</div>` : ''}</div>
   <div style="margin:6px 0;color:#3a3f52">${d.nCliente ? `${TIT[kind]} n.º ${d.nCliente} de este cliente · ` : ''}${extra}</div>
   ${d.descripcion ? `<div class="box" style="white-space:pre-wrap"><b>Descripción del trabajo</b><br>${esc(d.descripcion)}</div>` : ''}
@@ -603,20 +603,21 @@ function docHTML(kind, d) {
   ${d.notas ? `<div class="foot"><b>Notas:</b> ${esc(d.notas)}</div>` : ''}<div class="foot">${esc(c.pie)}</div>${fin || dg ? `<div class="noprint muted small" style="margin-top:10px">Solo para ti (no sale en el PDF ni al imprimir): precio final con ITBMS incluido. Contabilidad registra subtotal ${money(d.subtotal)} + ITBMS ${money(d.itbms)}.</div>` : ''}</div>`;
 }
 function orderHTML(d) {
-  const c = cfg(), cli = d.cli || {};
+  const ref = d.validez ? 'Cotización' : 'Factura'; const c = cfg(), cli = d.cli || {};
   return `<div class="paper" id="paper"><div class="ph"><div class="co">${logoImg('logo-doc')}<div><h2>${esc(c.empresa)}</h2></div></div>
-  <div class="tag">ORDEN DE PRODUCCIÓN<div style="font-size:15px">Factura ${esc(d.numero)}</div><div style="font-size:12px;font-weight:400">Fecha: ${fmtDate(d.fecha)}</div></div></div>
+  <div class="tag">ORDEN DE TRABAJO<div style="font-size:15px">${ref} ${esc(d.numero)}</div><div style="font-size:12px;font-weight:400">Fecha: ${fmtDate(d.fecha)}</div></div></div>
   <div class="box"><b>${esc(cli.nombre || 'Consumidor final')}</b>${d.atencion ? `<div>Atención: ${esc(d.atencion)}</div>` : ''}</div>
   ${d.descripcion ? `<div class="box" style="white-space:pre-wrap"><b>Descripción del trabajo</b><br>${esc(d.descripcion)}</div>` : ''}
   <table><thead><tr><th class="n">Cant.</th><th>Descripción</th></tr></thead><tbody>${d.lineas.map(l => `<tr><td class="n">${l.cant}</td><td>${esc(l.desc)}</td></tr>`).join('')}</tbody></table>
   ${d.notas ? `<div class="foot"><b>Notas:</b> ${esc(d.notas)}</div>` : ''}<div class="foot">Documento interno de producción. No contiene precios.</div></div>`;
 }
 function makeOrderPDF(d) {
+  const ref = d.validez ? 'Cotización' : 'Factura';
   if (!(window.jspdf && window.jspdf.jsPDF)) { toast('El generador de PDF no cargó. Revisa la conexión.', 'bad'); return null; }
   const doc = new window.jspdf.jsPDF({ unit: 'mm', format: 'a4' }), W = 210, M = 14, c = cfg(), cli = d.cli || {};
   const lg = curLogo(); let lw = 34, lh = 34 * lg.r; if (lh > 26) { lh = 26; lw = 26 / lg.r; } try { doc.addImage(lg.u, 'JPEG', M, 10, lw, lh); } catch (e) { }
   doc.setFont('helvetica', 'bold'); doc.setFontSize(16); doc.text(c.empresa, M + lw + 4, 18);
-  doc.setFontSize(14); doc.text('ORDEN DE PRODUCCIÓN', W - M, 16, { align: 'right' }); doc.setFontSize(11); doc.text('Factura ' + d.numero, W - M, 22, { align: 'right' }); doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.text('Fecha: ' + fmtDate(d.fecha), W - M, 27, { align: 'right' });
+  doc.setFontSize(14); doc.text('ORDEN DE TRABAJO', W - M, 16, { align: 'right' }); doc.setFontSize(11); doc.text(ref + ' ' + d.numero, W - M, 22, { align: 'right' }); doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.text('Fecha: ' + fmtDate(d.fecha), W - M, 27, { align: 'right' });
   let y = 42; doc.setFontSize(11); doc.setFont('helvetica', 'bold'); doc.text(cli.nombre || 'Consumidor final', M, y); y += 5; doc.setFont('helvetica', 'normal'); doc.setFontSize(9);
   if (d.atencion) { doc.text('Atención: ' + d.atencion, M, y); y += 5; } y += 2;
   const para = (t, h) => { if (h) { doc.setFont('helvetica', 'bold'); doc.text(h, M, y); y += 4.5; doc.setFont('helvetica', 'normal'); } doc.splitTextToSize(String(t), W - 2 * M).forEach(x => { if (y > 275) { doc.addPage(); y = 20; } doc.text(x, M, y); y += 4.4; }); y += 3; };
@@ -627,9 +628,13 @@ function makeOrderPDF(d) {
   doc.setTextColor(120); doc.text('Documento interno de producción. No contiene precios.', M, 288); doc.setTextColor(0);
   return doc;
 }
-function orderModal(id) {
-  const d = findDoc('factura', id); if (!d) return;
-  openModal(`Orden de producción · ${d.numero}`, `<div class="dbar noprint"><button type="button" class="btn pri" data-act="ordenPdf" data-id="${id}">Descargar PDF sin precios</button></div>${orderHTML(d)}`, { wide: true, noFooter: true, noFocus: true });
+function procModal(id) {
+  const d = findDoc('cotizacion', id); if (!d) return;
+  openModal(`Orden de proceso · ${d.numero}`, `<div class="dbar noprint"><button type="button" class="btn pri" data-act="procPdf" data-id="${id}">Descargar PDF con precios</button></div>${docHTML('cotizacion', d, 'Orden de proceso')}`, { wide: true, noFooter: true, noFocus: true });
+}
+function orderModal(id, kind) {
+  kind = kind || 'factura'; const d = findDoc(kind, id); if (!d) return;
+  openModal(`Orden de trabajo · ${d.numero}`, `<div class="dbar noprint"><button type="button" class="btn pri" data-act="ordenPdf" data-kind="${kind}" data-id="${id}">Descargar PDF sin precios</button></div>${orderHTML(d)}`, { wide: true, noFooter: true, noFocus: true });
 }
 function viewDoc(kind, id) {
   const d = findDoc(kind, id); if (!d) return;
@@ -647,12 +652,12 @@ async function toDriveCopy(fk, name, data, mime) {
   try { await driveUpload(fk, name, toB64(typeof data === 'string' ? new TextEncoder().encode(data) : data), mime); toast('Copia guardada en Drive'); } catch (e) { toast('No se guardó la copia en Drive: ' + mcpErr(e), 'bad'); }
 }
 async function saveCSV(name, rows, fk) { const data = '\ufeff' + rows.map(r => r.map(csvCell).join(',')).join('\n'); await saveFile(name, data); await toDriveCopy(fk, name, data, 'text/csv'); }
-function makePDF(kind, d) {
+function makePDF(kind, d, titulo) {
   if (!(window.jspdf && window.jspdf.jsPDF)) { toast('El generador de PDF no cargó. Revisa la conexión.', 'bad'); return null; }
   const doc = new window.jspdf.jsPDF({ unit: 'mm', format: 'a4' }); const W = 210, M = 14; const c = cfg(), cli = d.cli || {}; const sign = kind === 'nota' ? '-' : '';
   let y = 16; const lg = curLogo(); let lw = 34, lh = 34 * lg.r; if (lh > 26) { lh = 26; lw = 26 / lg.r; } try { doc.addImage(lg.u, 'JPEG', M, 10, lw, lh); } catch (e) { } const X0 = M + lw + 4; doc.setFont('helvetica', 'bold'); doc.setFontSize(16); doc.text(c.empresa, X0, y); doc.setFont('helvetica', 'normal'); doc.setFontSize(9); y += 5;
   [c.ruc ? `RUC ${c.ruc}${c.dv ? ' DV ' + c.dv : ''}` : '', c.direccion, [c.telefono, c.email].filter(Boolean).join(' · ')].filter(Boolean).forEach(t => { doc.text(String(t), X0, y); y += 4.2; });
-  doc.setFont('helvetica', 'bold'); doc.setFontSize(14); doc.text(TIT[kind].toUpperCase(), W - M, 16, { align: 'right' }); doc.setFontSize(11); doc.text(d.numero, W - M, 22, { align: 'right' });
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(14); doc.text((titulo || TIT[kind]).toUpperCase(), W - M, 16, { align: 'right' }); doc.setFontSize(11); doc.text(d.numero, W - M, 22, { align: 'right' });
   doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.text('Fecha: ' + fmtDate(d.fecha), W - M, 27, { align: 'right' });
   y = Math.max(y, 38) + 2; const idl0 = [cli.cedula && 'Cédula: ' + cli.cedula, cli.ruc && 'RUC: ' + cli.ruc + (cli.dv ? ' DV ' + cli.dv : '')].filter(Boolean).join(' · '); const cbox = [idl0, d.atencion ? 'Atención: ' + d.atencion : '', cli.ubicacion, cli.telefono ? 'Tel. ' + cli.telefono : ''].filter(Boolean); doc.setDrawColor(200); doc.rect(M, y, W - 2 * M, Math.max(14, 10.5 + cbox.length * 4.2)); doc.setFont('helvetica', 'bold'); doc.setFontSize(10); doc.text(cli.nombre || 'Consumidor final', M + 3, y + 5.5);
   doc.setFont('helvetica', 'normal'); doc.setFontSize(9);
@@ -822,7 +827,8 @@ function abonoModal(id) {
 }
 
 /* ---- Cotizaciones ---- */
-const CEST = { pendiente: ['Pendiente', 'warn'], aceptada: ['Aceptada', 'good'], rechazada: ['Rechazada', 'bad'], facturada: ['Facturada', ''] };
+const CEST = { pendiente: ['Pendiente', 'warn'], aceptada: ['Aceptada', 'good'], rechazada: ['Rechazada', 'bad'], facturada: ['Facturada', ''], orden: ['Orden de trabajo y proceso', 'warn'], proceso: ['Orden de trabajo y proceso', 'warn'] };
+const cotEtapa = c => (c.estado === 'orden' || c.estado === 'proceso' || c.estado === 'aceptada') ? 'orden' : 'otra';
 const addDaysISO = (iso, n) => { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 const cotVencida = c => c.estado === 'pendiente' && today() > addDaysISO(c.fecha, 15);
 async function cotLiberar(c) {
@@ -830,14 +836,14 @@ async function cotLiberar(c) {
   if (c.clienteId && c.nCliente) { const k = 'cli_' + c.clienteId + '_COT_libres', cur = (Store.col('counters')[k] || {}).libres || []; if (!cur.includes(c.nCliente)) await Store.put('counters', k, { libres: [...cur, c.nCliente].sort((a, b) => a - b) }); }
 }
 async function cotTomar(k) { const cur = (Store.col('counters')[k] || {}).libres || []; if (!cur.length) return null; const n = cur[0]; await Store.put('counters', k, { libres: cur.slice(1) }); return n; }
-LISTS.cotizaciones = () => { const q = Q(), est = S.q.cotEst || '', tab = curTab('cotizaciones', 'vigentes'), venc = tab === 'vencidas';
-  const arr = vals('cotizaciones').filter(c => (!q || qnorm([c.numero, c.cli.nombre, c.cli.cedula, c.cli.ruc].join(' ')).includes(q)) && (venc ? cotVencida(c) : !cotVencida(c)) && (venc || !est || c.estado === est) && inRng('cotizaciones', c)).sort((a, b) => b.ts - a.ts);
+LISTS.cotizaciones = () => { const q = Q(), est = S.q.cotEst || '', tab = curTab('cotizaciones', 'vigentes'), venc = tab === 'vencidas', enOrd = tab === 'orden', enProc = false;
+  const arr = vals('cotizaciones').filter(c => (!q || qnorm([c.numero, c.cli.nombre, c.cli.cedula, c.cli.ruc].join(' ')).includes(q)) && (venc ? cotVencida(c) : enOrd ? cotEtapa(c) === 'orden' : enProc ? cotEtapa(c) === 'proceso' : (!cotVencida(c) && cotEtapa(c) === 'otra')) && (tab !== 'vigentes' || !est || c.estado === est) && inRng('cotizaciones', c)).sort((a, b) => b.ts - a.ts);
   S.csv = [['Fecha', 'Número', 'N.º del cliente', 'Cliente', 'Cédula', 'RUC', 'Subtotal', 'ITBMS', 'Total', 'Estado'], ...arr.map(c => [c.fecha, c.numero, c.nCliente || '', c.cli.nombre, c.cli.cedula || '', c.cli.ruc || '', c.subtotal, c.itbms, c.total, c.estado])]; S.csvName = 'consulta-cotizaciones';
   const rows = arr.map(c => `<tr><td><a href="#" data-act="view" data-kind="cotizacion" data-id="${c.id}"><b>${esc(c.numero)}</b></a>${c.nCliente ? `<div class="muted small">n.º ${c.nCliente} del cliente</div>` : ''}</td><td>${fmtDate(c.fecha)}</td><td>${esc(c.cli.nombre)}</td><td class="n">${money(c.total)}</td>
-  <td>${c.estado === 'facturada' ? badge('Facturada ' + (c.facturaNumero || '')) : `<select data-chg="cotEstado" data-id="${c.id}" aria-label="Estado" style="width:auto"><option value="pendiente" ${c.estado === 'pendiente' ? 'selected' : ''}>Pendiente</option><option value="aceptada" ${c.estado === 'aceptada' ? 'selected' : ''}>Aprobada (pasar a factura)</option><option value="rechazada" ${c.estado === 'rechazada' ? 'selected' : ''}>Rechazada</option></select>`}</td>
-  <td class="acts"><button class="btn sm" data-act="view" data-kind="cotizacion" data-id="${c.id}">Ver / PDF</button>${c.estado !== 'facturada' ? `<button class="btn sm" data-act="editCot" data-id="${c.id}">Editar</button>${venc ? `<button class="btn sm" data-act="cotRenovar" data-id="${c.id}">Renovar</button>` : `<button class="btn sm" data-act="cotFacturar" data-id="${c.id}">Aprobada: facturar</button>`}` : ''}${c.estado !== 'facturada' ? `<button class="btn sm bad" data-act="cotEliminar" data-id="${c.id}">Eliminar</button>` : ''}</td></tr>`);
-  return `<div class="tiles"><div class="tile"><span>Cotizaciones pendientes</span><b>${vals('cotizaciones').filter(c => c.estado === 'pendiente' && !cotVencida(c)).length}</b></div>${venc ? '' : `<div class="tile"><span>Vencidas (más de 15 días)</span><b>${vals('cotizaciones').filter(cotVencida).length}</b></div>`}</div><p class="muted small" style="margin:0">${venc ? 'Cotizaciones pendientes con más de 15 días. Puedes renovarlas (fecha de hoy), verlas o eliminarlas.' : 'Las pendientes con más de 15 días pasan solas a “Vencidas”.'}</p>` + tableHTML([['Número'], ['Fecha'], ['Cliente'], ['Total', 'n'], ['Estado'], ['']], rows, 'No hay cotizaciones con ese filtro.'); };
-VIEWS.cotizaciones = () => S.editor && S.editor.kind === 'cotizacion' ? editorHTML() : `${head('Cotizaciones', 'Consulta por fecha, cliente o estado. Convierte una cotización aceptada en factura con un clic', `<button class="btn" data-act="csv">Descargar consulta (CSV)</button><button class="btn pri" data-act="newCot">Nueva cotización</button>`)}${tabsHTML('cotizaciones', [['vigentes', 'Cotizaciones'], ['vencidas', 'Cotizaciones vencidas']])}${rngBar('cotizaciones')}${searchBar('Buscar por número, cliente, cédula o RUC', `<select id="cotEst" aria-label="Estado"><option value="">Todos los estados</option>${['pendiente', 'aceptada', 'rechazada', 'facturada'].map(e => `<option value="${e}" ${S.q.cotEst === e ? 'selected' : ''}>${CEST[e][0]}</option>`).join('')}</select>`)}<div id="list">${LISTS.cotizaciones()}</div>`;
+  <td>${c.estado === 'facturada' ? badge('Facturada ' + (c.facturaNumero || '')) : `<select data-chg="cotEstado" data-id="${c.id}" aria-label="Estado" style="width:auto"><option value="pendiente" ${c.estado === 'pendiente' ? 'selected' : ''}>Pendiente</option><option value="orden" ${cotEtapa(c) === 'orden' ? 'selected' : ''}>Orden de trabajo / proceso</option><option value="rechazada" ${c.estado === 'rechazada' ? 'selected' : ''}>Rechazada</option><option value="facturar">→ Pasar a factura</option></select>`}</td>
+  <td class="acts"><button class="btn sm" data-act="view" data-kind="cotizacion" data-id="${c.id}">Ver / PDF</button>${c.estado !== 'facturada' ? `<button class="btn sm" data-act="editCot" data-id="${c.id}">Editar</button>${venc ? `<button class="btn sm" data-act="cotRenovar" data-id="${c.id}">Renovar</button>` : cotEtapa(c) === 'otra' ? (c.estado === 'pendiente' ? `<button class="btn sm" data-act="cotEstadoSet" data-v="orden" data-id="${c.id}">Aprobar: pasar a orden</button>` : '') : `<button class="btn sm" data-act="cotOrden" data-id="${c.id}">Orden de trabajo</button><button class="btn sm" data-act="cotProc" data-id="${c.id}">Orden de proceso</button><button class="btn sm pri" data-act="cotFacturar" data-id="${c.id}">Concluida: facturar</button>`}` : ''}${c.estado !== 'facturada' ? `<button class="btn sm bad" data-act="cotEliminar" data-id="${c.id}">Eliminar</button>` : ''}</td></tr>`);
+  return `<div class="tiles"><div class="tile"><span>Cotizaciones pendientes</span><b>${vals('cotizaciones').filter(c => c.estado === 'pendiente' && !cotVencida(c)).length}</b></div><div class="tile"><span>Órdenes de trabajo</span><b>${vals('cotizaciones').filter(c => cotEtapa(c) === 'orden').length}</b></div>${venc ? '' : `<div class="tile"><span>Vencidas (más de 15 días)</span><b>${vals('cotizaciones').filter(cotVencida).length}</b></div>`}</div><p class="muted small" style="margin:0">${venc ? 'Cotizaciones pendientes con más de 15 días. Puedes renovarlas (fecha de hoy), verlas o eliminarlas.' : 'Las pendientes con más de 15 días pasan solas a “Vencidas”.'}</p>` + tableHTML([['Número'], ['Fecha'], ['Cliente'], ['Total', 'n'], ['Estado'], ['']], rows, 'No hay cotizaciones con ese filtro.'); };
+VIEWS.cotizaciones = () => S.editor && S.editor.kind === 'cotizacion' ? editorHTML() : `${head('Cotizaciones', 'Flujo: cotización → orden (de trabajo sin precios y de proceso con precios) → factura. Puedes editar mientras no esté facturada', `<button class="btn" data-act="csv">Descargar consulta (CSV)</button><button class="btn pri" data-act="newCot">Nueva cotización</button>`)}${tabsHTML('cotizaciones', [['vigentes', 'Cotizaciones'], ['orden', 'Órdenes de trabajo y proceso'], ['vencidas', 'Cotizaciones vencidas']])}${rngBar('cotizaciones')}${searchBar('Buscar por número, cliente, cédula o RUC', `<select id="cotEst" aria-label="Estado"><option value="">Todos los estados</option>${['pendiente', 'aceptada', 'rechazada', 'facturada'].map(e => `<option value="${e}" ${S.q.cotEst === e ? 'selected' : ''}>${CEST[e][0]}</option>`).join('')}</select>`)}<div id="list">${LISTS.cotizaciones()}</div>`;
 
 /* ---- Notas de crédito ---- */
 LISTS.notas = () => { const q = Q();
@@ -1275,6 +1281,10 @@ const A = {
   newCot: t => { S.editor = { kind: 'cotizacion', doc: newDoc('cotizacion', { clienteId: t.dataset.cli || '' }) }; S.view = 'cotizaciones'; render(); window.scrollTo(0, 0); },
   editCot: t => { const q = Store.col('cotizaciones')[t.dataset.id]; S.editor = { kind: 'cotizacion', id: t.dataset.id, doc: newDoc('cotizacion', { ...descBase(num(q.descPct)), clienteId: q.clienteId, fecha: q.fecha, validez: q.validez, notas: q.notas, lineas: cl(q.lineas) }) }; render(); window.scrollTo(0, 0); },
   cotFacturar: t => cotAFactura(t.dataset.id),
+  cotOrden: t => orderModal(t.dataset.id, 'cotizacion'),
+  cotProc: t => procModal(t.dataset.id),
+  procPdf: async t => { const d = findDoc('cotizacion', t.dataset.id); const doc = makePDF('cotizacion', d, 'Orden de proceso'); if (!doc) return; const nm = `ORDEN-PROCESO-${d.numero}.pdf`, buf = doc.output('arraybuffer'); await saveFile(nm, buf); await toDriveCopy('driveCotizaciones', nm, new Uint8Array(buf), 'application/pdf'); },
+  cotEstadoSet: async t => { const id = t.dataset.id, o = cl(Store.col('cotizaciones')[id]); o.estado = t.dataset.v; if (o.estado === 'orden' && !o.fechaOrden) o.fechaOrden = today(); await Store.put('cotizaciones', id, o); toast('Ahora es una orden de trabajo y de proceso'); },
   cotRenovar: t => { const id = t.dataset.id, q = Store.col('cotizaciones')[id]; openModal(`Renovar ${q.numero}`, `<p style="margin:0">La cotización vuelve a “Cotizaciones” con la fecha de hoy y 15 días de validez.</p>`, { saveText: 'Renovar', onSave: async () => { const o = cl(q); o.fecha = today(); o.validez = 15; await Store.put('cotizaciones', id, o); toast('Cotización renovada'); } }); },
   cotEliminar: t => { const id = t.dataset.id, q = Store.col('cotizaciones')[id]; if (!q || q.estado === 'facturada') return toast('No se puede eliminar una cotización ya facturada.', 'bad'); openModal(`Eliminar ${q.numero}`, `<p style="margin:0">${esc(q.cli.nombre)} · ${money(q.total)}. Se elimina para siempre y su número (${esc(q.numero)}) queda libre para la próxima cotización nueva.</p>`, { saveText: 'Eliminar', onSave: async () => { await cotLiberar(q); await Store.del('cotizaciones', id); toast('Cotización eliminada'); } }); },
   newCompra: () => { S.editor = { kind: 'compra', doc: newDoc('compra') }; render(); window.scrollTo(0, 0); },
@@ -1291,7 +1301,7 @@ const A = {
   markPaid: t => markPaid(t.dataset.id), abono: t => abonoModal(t.dataset.id),
   orden: t => orderModal(t.dataset.id),
   editFac: t => { closeModalSilent(); const f = Store.col('facturas')[t.dataset.id]; if (!f) return; if (f.etapa !== 'produccion' || vals('notas').some(n => n.facturaNumero === f.numero)) return toast('Esta factura ya es final. Solo se corrige con una nota de crédito.', 'bad'); S.editor = { kind: 'factura', id: t.dataset.id, doc: newDoc('factura', { clienteId: f.clienteId || '', fecha: f.fecha, formaPago: f.formaPago, etapa: f.etapa, atencion: f.atencion || '', descripcion: f.descripcion || '', notas: f.notas || '', ...descBase(num(f.descPct)), cotizacionId: f.cotizacionId || '', lineas: cl(f.lineas) }) }; S.view = 'facturas'; S.stale = false; render(); window.scrollTo(0, 0); },
-  ordenPdf: async t => { const d = findDoc('factura', t.dataset.id); const doc = makeOrderPDF(d); if (!doc) return; const nm = `ORDEN-${d.numero}.pdf`, buf = doc.output('arraybuffer'); await saveFile(nm, buf); await toDriveCopy('driveFacturas', nm, new Uint8Array(buf), 'application/pdf'); },
+  ordenPdf: async t => { const kd = t.dataset.kind || 'factura'; const d = findDoc(kd, t.dataset.id); const doc = makeOrderPDF(d); if (!doc) return; const nm = `ORDEN-${d.numero}.pdf`, buf = doc.output('arraybuffer'); await saveFile(nm, buf); await toDriveCopy(kd === 'cotizacion' ? 'driveCotizaciones' : 'driveFacturas', nm, new Uint8Array(buf), 'application/pdf'); },
   setEtapa: async t => { const f0 = Store.col('facturas')[t.dataset.id]; if (f0.etapa === 'produccion' && t.dataset.e !== 'produccion') { openModal(`Finalizar factura ${f0.numero}`, `<p style="margin:0">Al finalizarla ya no se podrá modificar. Si hay que corregirla o devolver dinero, se hace con una nota de crédito.</p>`, { saveText: 'Finalizar factura', onSave: async () => { const o = cl(f0); o.etapa = t.dataset.e || ''; await Store.put('facturas', t.dataset.id, o); toast(`Factura ${o.numero} finalizada`); autoArchive('factura', t.dataset.id); } }); return; } const o = cl(Store.col('facturas')[t.dataset.id]); o.etapa = t.dataset.e || ''; await Store.put('facturas', t.dataset.id, o); toast(o.etapa === 'cobrar' ? 'Factura lista para cobrar' : o.etapa ? 'Factura en producción' : 'Factura marcada como entregada'); },
   newProd: () => prodModal(null), saveLineProd: t => { const l = S.editor && S.editor.doc.lineas[+t.dataset.i]; if (!l || !(l.desc || '').trim()) return toast('Escribe primero la descripción de la línea.', 'bad'); newProdFromLine(+t.dataset.i); }, editProd: t => prodModal(t.dataset.id), stockMov: t => stockModal(t.dataset.id), addInv: () => stockModal(null, 'entrada'),
   newProv: () => provModal(null), editProv: t => provModal(t.dataset.id), viewCompra: t => compraDetail(t.dataset.id),
@@ -1329,7 +1339,7 @@ function onField(e) {
   if (t.id === 'cotEst') { S.q.cotEst = t.value; const l = $('#list'); if (l) l.innerHTML = LISTS.cotizaciones(); return; }
   if (t.dataset && t.dataset.chg === 'cta' && e.type === 'change') { S.cta = t.value; render(); return; }
   if (t.dataset && t.dataset.per) { perDef()[t.dataset.per] = t.value; if (e.type === 'change') render(); return; }
-  if (t.dataset && t.dataset.chg === 'cotEstado' && e.type === 'change') { const o = cl(Store.col('cotizaciones')[t.dataset.id]); const cid = t.dataset.id, val = t.value; o.estado = val; Store.put('cotizaciones', cid, o).then(() => { if (val === 'aceptada') { toast('Cotización aprobada: completa y emite la factura'); cotAFactura(cid); } else toast('Estado actualizado'); }).catch(er => toast(er.message, 'bad')); }
+  if (t.dataset && t.dataset.chg === 'cotEstado' && e.type === 'change') { const o = cl(Store.col('cotizaciones')[t.dataset.id]); const cid = t.dataset.id, val = t.value; if (val === 'facturar') { cotAFactura(cid); return; } o.estado = val; Store.put('cotizaciones', cid, o).then(() => { toast('Estado actualizado'); }).catch(er => toast(er.message, 'bad')); }
 }
 document.addEventListener('input', onField); document.addEventListener('change', onField);
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && S.modal) closeModal(); });
