@@ -592,8 +592,8 @@ async function edSave() {
       for (const pid of new Set([...Object.keys(q0), ...Object.keys(q1)])) { const diff = r3((q1[pid] || 0) - (q0[pid] || 0)); if (Math.abs(diff) > 1e-9) await moveStock(pid, -diff, diff > 0 ? 'venta' : 'devolucion_venta', old.numero, 'Edición de factura en proceso'); }
       toast(`Factura ${old.numero} actualizada`); const fin = o.etapa !== 'produccion'; S.editor = null; S.view = 'facturas'; S.stale = false; render(); viewDoc('factura', ed.id); if (fin) autoArchive('factura', ed.id);
     } else if (kind === 'factura') {
-      cierreOk(d.fecha); const n = await Store.nextNum('FAC'); const numero = c.pFac + pad(n);
-      const nCli = d.clienteId ? await Store.nextNum('cli_' + d.clienteId + '_FAC') : null;
+      cierreOk(d.fecha); const n = (await facTomar('FAC_libres', x => x.numero === c.pFac + pad(x.n))) || await Store.nextNum('FAC'); const numero = c.pFac + pad(n);
+      const nCli = d.clienteId ? ((await facTomar('cli_' + d.clienteId + '_FAC_libres', x => x.clienteId === d.clienteId && x.nCliente === x.n)) || await Store.nextNum('cli_' + d.clienteId + '_FAC')) : null;
       lineas.forEach(l => { const p = Store.col('productos')[l.pid]; if (p && p.tipo !== 'servicio') l.costo = p.costo || 0; }); const id = uid(); const credito = d.formaPago === 'credito'; const ab = Math.min(r2(num(d.abono)), t.total);
       const doc = { numero, nCliente: nCli, clienteId: d.clienteId || '', cli: cliSnap(d.clienteId), fecha: d.fecha, ts: Date.now(), lineas, subtotal: t.subtotal, itbms: t.itbms, total: t.total, descPct: dpct, descuento: t.descuento, formaPago: d.formaPago, estadoPago: (credito || (ab > 0 && ab < t.total)) ? 'pendiente' : 'pagada', abonos: ab > 0 && (credito || ab < t.total) ? [{ fecha: d.fecha, monto: ab, metodo: d.formaPago, ts: Date.now(), usuario: user }] : [], atencion: (d.atencion || '').trim(), descripcion: (d.descripcion || '').trim(), etapa: d.etapa || '', modoPrecio: 'mas', notas: d.notas || '', devuelto: {}, usuario: user, cotizacionId: d.cotizacionId || '' };
       if (doc.estadoPago === 'pagada' && credito) doc.fechaCobro = d.fecha;
@@ -893,14 +893,14 @@ function cliHist(id) {
 }
 
 /* ---- Facturas ---- */
-LISTS.facturas = () => { const q = Q(), est = S.q.facEst || '';
+LISTS.facturas = () => { const q = Q(), est = S.q.facEst || '', conNc = new Set(vals('notas').map(n => n.facturaNumero));
   const arr = vals('facturas').filter(f => (!q || qnorm([f.numero, f.cli.nombre, f.cli.cedula, f.cli.ruc].join(' ')).includes(q)) && (!est || (est === 'pendiente' ? f.estadoPago === 'pendiente' : est === 'nc' ? facEstado(f) : est === 'produccion' || est === 'cobrar' ? f.etapa === est : true)) && inRng('facturas', f)).sort((a, b) => b.ts - a.ts);
   S.csv = [['Fecha', 'Número', 'N.º del cliente', 'Cliente', 'Cédula', 'RUC', 'DV', 'Subtotal', 'ITBMS', 'Total', 'Pago', 'Etapa'], ...arr.map(f => [f.fecha, f.numero, f.nCliente || '', f.cli.nombre, f.cli.cedula || '', f.cli.ruc || '', f.cli.dv || '', f.subtotal, f.itbms, f.total, f.estadoPago, f.etapa === 'produccion' ? 'En producción' : f.etapa === 'cobrar' ? 'Para cobrar' : ''])]; S.csvName = 'consulta-facturas';
   const rows = arr.map(f => { const e = facEstado(f);
     return `<tr><td><a href="#" data-act="view" data-kind="factura" data-id="${f.id}"><b>${esc(f.numero)}</b></a>${lockBadge('facturas', f.id)}${f.nCliente ? `<div class="muted small">n.º ${f.nCliente} del cliente</div>` : ''}</td><td>${fmtDate(f.fecha)}</td><td>${esc(f.cli.nombre)}</td><td class="n">${money(f.total)}</td><td>${f.estadoPago === 'pendiente' ? (saldoF(f) <= 0.004 ? badge('Saldada con nota de crédito', 'good') : badge(abonado(f) ? 'Resta ' + money(saldoF(f)) : 'Pendiente', 'warn')) : badge('Pagada', 'good')}${abonado(f) && f.estadoPago === 'pendiente' ? `<div class="muted small">Abonado ${money(abonado(f))}</div>` : ''} ${etapaBadge(f)} ${e ? badge(e === 'total' ? 'Con NC total' : 'Con NC parcial', 'bad') : ''}</td>
-    <td class="acts"><button class="btn sm" data-act="view" data-kind="factura" data-id="${f.id}">Ver / PDF</button>${f.etapa === 'produccion' ? `<button class="btn sm pri" data-act="editFac" data-id="${f.id}">Editar</button><button class="btn sm" data-act="orden" data-id="${f.id}">Orden de producción</button><button class="btn sm" data-act="setEtapa" data-e="cobrar" data-id="${f.id}">Finalizar: para cobrar</button>` : ''}${f.etapa ? `<button class="btn sm" data-act="setEtapa" data-e="" data-id="${f.id}">${f.etapa === 'produccion' ? 'Finalizar: entregada' : 'Entregada'}</button>` : ''}${f.estadoPago === 'pendiente' && saldoF(f) > 0.004 ? `<button class="btn sm" data-act="abono" data-id="${f.id}">Abonar</button><button class="btn sm" data-act="markPaid" data-id="${f.id}">Pagar saldo completo</button>` : ''}${can('notas') && e !== 'total' ? `<button class="btn sm" data-act="newNc" data-id="${f.id}">Nota de crédito</button>` : ''}</td></tr>`; });
+    <td class="acts"><button class="btn sm" data-act="view" data-kind="factura" data-id="${f.id}">Ver / PDF</button>${f.etapa === 'produccion' ? `<button class="btn sm pri" data-act="editFac" data-id="${f.id}">Editar</button><button class="btn sm" data-act="orden" data-id="${f.id}">Orden de producción</button><button class="btn sm" data-act="setEtapa" data-e="cobrar" data-id="${f.id}">Finalizar: para cobrar</button>` : ''}${f.etapa ? `<button class="btn sm" data-act="setEtapa" data-e="" data-id="${f.id}">${f.etapa === 'produccion' ? 'Finalizar: entregada' : 'Entregada'}</button>` : ''}${f.estadoPago === 'pendiente' && saldoF(f) > 0.004 ? `<button class="btn sm" data-act="abono" data-id="${f.id}">Abonar</button><button class="btn sm" data-act="markPaid" data-id="${f.id}">Pagar saldo completo</button>` : ''}${can('notas') && e !== 'total' ? `<button class="btn sm" data-act="newNc" data-id="${f.id}">Nota de crédito</button>` : ''}${isAdmin() && !conNc.has(f.numero) ? `<button class="btn sm bad" data-act="delFac" data-id="${f.id}">Eliminar</button>` : ''}</td></tr>`; });
   return sumTiles('Facturas en la consulta', arr) + tableHTML([['Número'], ['Fecha'], ['Cliente'], ['Total', 'n'], ['Estado'], ['']], rows, 'No hay facturas con ese filtro.'); };
-VIEWS.facturas = () => S.editor && S.editor.kind === 'factura' ? editorHTML() : `${head('Facturas', 'Consulta por fecha, cliente o estado. Cada factura tiene un número consecutivo y uno propio dentro del cliente', `<button class="btn" data-act="csv">Descargar consulta (CSV)</button><button class="btn pri" data-act="newFac">Nueva factura</button>`)}${rngBar('facturas')}${searchBar('Buscar por número, cliente, cédula o RUC', `<select id="facEst" aria-label="Filtrar"><option value="">Todas</option><option value="pendiente" ${S.q.facEst === 'pendiente' ? 'selected' : ''}>Pendientes de cobro</option><option value="produccion" ${S.q.facEst === 'produccion' ? 'selected' : ''}>En proceso de producción</option><option value="cobrar" ${S.q.facEst === 'cobrar' ? 'selected' : ''}>Para cobrar</option><option value="nc" ${S.q.facEst === 'nc' ? 'selected' : ''}>Con nota de crédito</option></select>`)}<div id="list">${LISTS.facturas()}</div>`;
+VIEWS.facturas = () => S.editor && S.editor.kind === 'factura' ? editorHTML() : `${head('Facturas', 'Consulta por fecha, cliente o estado. Cada factura tiene un número consecutivo y uno propio dentro del cliente', `<button class="btn" data-act="csv">Descargar consulta (CSV)</button>${isAdmin() ? '<button class="btn" data-act="facEliminadas">Facturas eliminadas</button>' : ''}<button class="btn pri" data-act="newFac">Nueva factura</button>`)}${rngBar('facturas')}${searchBar('Buscar por número, cliente, cédula o RUC', `<select id="facEst" aria-label="Filtrar"><option value="">Todas</option><option value="pendiente" ${S.q.facEst === 'pendiente' ? 'selected' : ''}>Pendientes de cobro</option><option value="produccion" ${S.q.facEst === 'produccion' ? 'selected' : ''}>En proceso de producción</option><option value="cobrar" ${S.q.facEst === 'cobrar' ? 'selected' : ''}>Para cobrar</option><option value="nc" ${S.q.facEst === 'nc' ? 'selected' : ''}>Con nota de crédito</option></select>`)}<div id="list">${LISTS.facturas()}</div>`;
 function markPaid(id) {
   const f = Store.col('facturas')[id], sal = saldoF(f);
   openModal(`Pagar saldo completo · ${f.numero}`, `<p class="muted" style="margin:0">Total ${money(f.total)}${abonado(f) ? ` · Abonado ${money(abonado(f))}` : ''} · <b>Saldo a pagar ${money(sal)}</b> · ${esc(f.cli.nombre)}</p><div class="grid">${F('Método de pago', 'fp', 'efectivo', { type: 'select', opts: [['efectivo', 'Efectivo'], ['tarjeta', 'Tarjeta'], ['transferencia', 'Transferencia'], ['yappy', 'Yappy'], ['cheque', 'Cheque']] })}${F('Fecha de cobro', 'fc', today(), { type: 'date' })}</div>`, { saveText: 'Marcar pagada', onSave: async d => { const o = cl(f); o.estadoPago = 'pagada'; o.fechaCobro = d.fc; if ((o.abonos || []).length) o.abonos.push({ fecha: d.fc, monto: sal, metodo: d.fp, ts: Date.now(), usuario: S.user.usuario, final: true }); else o.formaPago = d.fp; await Store.put('facturas', id, o); toast('Factura cobrada'); } });
@@ -922,6 +922,46 @@ const CEST = { pendiente: ['Pendiente', 'warn'], aceptada: ['Aceptada', 'good'],
 const cotEtapa = c => (c.estado === 'orden' || c.estado === 'proceso' || c.estado === 'aceptada') ? 'orden' : 'otra';
 const addDaysISO = (iso, n) => { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 const cotVencida = c => c.estado === 'pendiente' && today() > addDaysISO(c.fecha, 15);
+/* ---- Eliminar facturas (administrador) y reutilizar su número ---- */
+async function facTomar(k, usado) {
+  for (let i = 0; i < 20; i++) {
+    const cur = (Store.col('counters')[k] || {}).libres || []; if (!cur.length) return null; const n = cur[0];
+    await Store.put('counters', k, { libres: cur.slice(1) });
+    if (!vals('facturas').some(x => usado(Object.assign({ n }, x)))) return n;
+  }
+  return null;
+}
+async function facLiberar(f) {
+  const m = String(f.numero || '').match(/(\d+)$/);
+  if (m) { const k = 'FAC_libres', cur = (Store.col('counters')[k] || {}).libres || [], v = parseInt(m[1], 10); if (!cur.includes(v)) await Store.put('counters', k, { libres: [...cur, v].sort((a, b) => a - b) }); }
+  if (f.clienteId && f.nCliente) { const k = 'cli_' + f.clienteId + '_FAC_libres', cur = (Store.col('counters')[k] || {}).libres || []; if (!cur.includes(f.nCliente)) await Store.put('counters', k, { libres: [...cur, f.nCliente].sort((a, b) => a - b) }); }
+}
+function facEliminarModal(id) {
+  if (!isAdmin()) return toast('Solo el administrador puede eliminar facturas.', 'bad');
+  const f = Store.col('facturas')[id]; if (!f) return;
+  if (vals('notas').some(n => n.facturaNumero === f.numero)) return toast('Esta factura tiene notas de crédito y no se puede eliminar.', 'bad');
+  try { cierreOk(f.fecha); } catch (e) { return toast(e.message, 'bad'); }
+  const ab = abonado(f), cobrada = f.estadoPago === 'pagada';
+  const pagos = ab > 0 ? `Tiene abonos por ${money(ab)}: también desaparecen de Bancos y de la contabilidad. ` : cobrada ? `Está cobrada: el cobro también desaparece de Bancos y de la contabilidad. ` : '';
+  openModal(`Eliminar ${f.numero}`, `<p style="margin:0"><b>${esc(f.numero)}</b> · ${esc(f.cli.nombre)} · ${money(f.total)}.</p><p class="note small" style="margin:10px 0 0">Se elimina para siempre. ${pagos}Las cantidades vuelven al inventario${f.cotizacionId ? ' y la cotización regresa a Órdenes de trabajo' : ''}. El número ${esc(f.numero)}${f.nCliente ? ' (y el n.º ' + f.nCliente + ' del cliente)' : ''} queda libre para la próxima factura nueva. El PDF que ya esté en Drive no se borra.</p><p class="muted small" style="margin:8px 0 0">Elimina solo facturas hechas por error y que no hayas entregado al cliente. Si ya la entregaste, lo correcto es una nota de crédito.</p>`, {
+    saveText: 'Eliminar factura', onSave: async () => {
+      const o = cl(f); cierreOk(o.fecha);
+      await Store.del('facturas', id);
+      const fallas = [];
+      const paso = async fn => { try { await fn(); } catch (e) { fallas.push(e.message || String(e)); } };
+      for (const l of o.lineas || []) if (l.pid) await paso(() => moveStock(l.pid, l.cant, 'devolucion_venta', o.numero, 'Factura eliminada'));
+      if (o.cotizacionId && Store.col('cotizaciones')[o.cotizacionId]) await paso(async () => { const q = cl(Store.col('cotizaciones')[o.cotizacionId]); if (q.facturaId === id) { q.estado = 'orden'; delete q.facturaId; delete q.facturaNumero; await Store.put('cotizaciones', o.cotizacionId, q); } });
+      await paso(() => facLiberar(o));
+      await paso(async () => { const prev = (Store.col('settings').facEliminadas || {}).lista || []; await Store.put('settings', 'facEliminadas', { lista: [{ numero: o.numero, nCliente: o.nCliente || '', cliente: o.cli.nombre, fecha: o.fecha, total: o.total, ts: Date.now(), usuario: S.user.usuario }, ...prev].slice(0, 300) }); });
+      if (S.dbg) S.dbg.fallas = fallas;
+      toast(fallas.length ? `Factura eliminada, pero algo no se pudo ajustar: ${fallas[0]}` : `Factura ${o.numero} eliminada. Su número quedó libre.`, fallas.length ? 'bad' : undefined);
+    }
+  });
+}
+function facEliminadasModal() {
+  const L = (Store.col('settings').facEliminadas || {}).lista || [];
+  openModal('Facturas eliminadas', L.length ? tableHTML([['Número'], ['Fecha'], ['Cliente'], ['Total', 'n'], ['Eliminada'], ['Por']], L.map(x => `<tr><td>${esc(x.numero)}</td><td>${fmtDate(x.fecha)}</td><td>${esc(x.cliente)}</td><td class="n">${money(x.total)}</td><td>${new Date(x.ts - 5 * 3600e3).toISOString().slice(0, 16).replace('T', ' ')}</td><td>${esc(x.usuario)}</td></tr>`), '') : '<p style="margin:0">Todavía no se ha eliminado ninguna factura.</p>', { wide: true, noFooter: true });
+}
 async function cotLiberar(c) {
   const m = String(c.numero || '').match(/(\d+)$/); if (m) { const k = 'COT_libres', cur = (Store.col('counters')[k] || {}).libres || []; const v = parseInt(m[1], 10); if (!cur.includes(v)) await Store.put('counters', k, { libres: [...cur, v].sort((a, b) => a - b) }); }
   if (c.clienteId && c.nCliente) { const k = 'cli_' + c.clienteId + '_COT_libres', cur = (Store.col('counters')[k] || {}).libres || []; if (!cur.includes(c.nCliente)) await Store.put('counters', k, { libres: [...cur, c.nCliente].sort((a, b) => a - b) }); }
@@ -1651,6 +1691,7 @@ const A = {
   mailDoc: t => mailModal(t.dataset.kind, t.dataset.id), driveDoc: async t => { await archiveDoc(t.dataset.kind, t.dataset.id); }, invDrive: () => saveInventoryDrive()
 };
 Object.assign(A, {
+  delFac: t => facEliminarModal(t.dataset.id), facEliminadas: () => facEliminadasModal(),
   presGuardar: async () => { const items = {}; document.querySelectorAll('[data-pres]').forEach(i => { const v = r2(num(i.value)); if (v > 0) items[i.dataset.pres] = v; }); await Store.put('settings', 'presupuesto', { items, ts: Date.now(), usuario: S.user.usuario }); S.holdRender = false; toast('Presupuesto guardado'); render(); },
   concSaldo: async () => { const m = anMes(), doc = Store.col('settings')['conc_' + m]; if (!doc) return; const v = $('#conc_saldo').value; await Store.put('settings', 'conc_' + m, Object.assign({}, doc, { saldoBanco: v === '' ? '' : r2(num(v)) })); S.holdRender = false; toast('Saldo guardado'); render(); },
   concBorrar: () => { const m = anMes(); openModal('Quitar extracto', `<p style="margin:0">Se borra el extracto cargado de ${mesLbl(m)}. Los movimientos del sistema no cambian.</p>`, { saveText: 'Quitar extracto', onSave: async () => { await Store.del('settings', 'conc_' + m); toast('Extracto quitado'); } }); },
@@ -1673,7 +1714,7 @@ function cotAFactura(id) { const q = Store.col('cotizaciones')[id]; if (!q) retu
 function closeModalSilent() { $('#modal-root').innerHTML = ''; S.modal = null; }
 document.addEventListener('click', async e => {
   const t = e.target.closest('[data-act]'); if (!t) return; const fn = A[t.dataset.act]; if (!fn) return;
-  { const G = { cotEstadoSet: 'cotizaciones', cotRenovar: 'cotizaciones', cotEliminar: 'cotizaciones', cotFacturar: 'cotizaciones', markPaid: 'facturas', abono: 'facturas', setEtapa: 'facturas' }; if (G[t.dataset.act] && t.dataset.id && busyDoc(G[t.dataset.act], t.dataset.id)) return; }
+  { const G = { cotEstadoSet: 'cotizaciones', cotRenovar: 'cotizaciones', cotEliminar: 'cotizaciones', cotFacturar: 'cotizaciones', markPaid: 'facturas', abono: 'facturas', setEtapa: 'facturas', delFac: 'facturas' }; if (G[t.dataset.act] && t.dataset.id && busyDoc(G[t.dataset.act], t.dataset.id)) return; }
   if (S.user && S.user.rol === 'colaborador' && !['go', 'ordSeg', 'cotOrden', 'orden', 'ordenPdf', 'mclose', 'myPw', 'logout', 'tab', 'print'].includes(t.dataset.act)) return toast('Tu usuario solo puede ver órdenes de trabajo.', 'bad');
   if (t.tagName === 'A') e.preventDefault();
   try { await fn(t); } catch (err) { toast(err.message || 'Ocurrió un error', 'bad'); }
@@ -1767,7 +1808,7 @@ class DriveDB {
   }
   verify(c, id, o) {
     setTimeout(async () => {
-      try { const cur = (await this.read(c))[id]; if (!cur || (cur._ts || 0) < o._ts) await this.mutate(c, m => { if (!m[id] || (m[id]._ts || 0) < o._ts) m[id] = o; }); } catch (e) { }
+      try { if (this.gone && this.gone[c + '/' + id] > o._ts) return; const cur = (await this.read(c))[id]; if (!cur || (cur._ts || 0) < o._ts) await this.mutate(c, m => { if (!m[id] || (m[id]._ts || 0) < o._ts) m[id] = o; }); } catch (e) { }
     }, 1100);
   }
   async counterNext(key, holder) {
@@ -1791,7 +1832,7 @@ class DriveDB {
       doc(id) {
         return {
           set: async obj => { const o = Object.assign({}, obj, { _ts: Date.now() * 1000 + Math.floor(Math.random() * 1000) }); await db.mutate(c, m => { m[id] = o; }); db.verify(c, id, o); },
-          delete: async () => { await db.mutate(c, m => { delete m[id]; }); },
+          delete: async () => { (db.gone = db.gone || {})[c + '/' + id] = Date.now() * 1000 + 999; await db.mutate(c, m => { delete m[id]; }); },
           get: async () => { const d = (await db.read(c))[id]; return { exists: d !== undefined, data: () => d }; },
           acquire: async () => ({ acquired: true })
         };
