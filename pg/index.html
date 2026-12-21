@@ -160,6 +160,11 @@ td.acts .btn{margin-left:4px}
   .mb{padding:0}.paper{border:0;padding:0}
 }
 @media (prefers-reduced-motion:no-preference){.t{animation:up .2s ease-out}@keyframes up{from{opacity:0;transform:translateY(8px)}}}
+.abar{height:8px;background:var(--line);border-radius:99px;overflow:hidden}.abar i{display:block;height:100%;background:var(--accent);border-radius:99px}.abar.good i{background:var(--good)}.abar.warn i{background:var(--warn)}.abar.bad i{background:var(--bad)}
+.achart{display:flex;align-items:stretch;gap:8px;height:170px;min-width:460px;padding:10px 8px 6px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+.achart .ac{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;gap:4px}.achart .bars{flex:1;width:100%;display:flex;align-items:flex-end;justify-content:center;gap:3px}
+.achart .ab{width:38%;max-width:16px;border-radius:3px 3px 0 0}.achart span{font-size:10.5px;color:var(--muted)}
+.ab.v,.dot.v{background:var(--accent)}.ab.u,.dot.u{background:var(--good)}.ab.neg,.dot.neg{background:var(--bad)}.dot{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:4px}
 </style>
 <div id="app"><p class="boot">Cargando…</p></div>
 <div id="modal-root"></div>
@@ -225,13 +230,14 @@ const Store = {
   persist() { try { localStorage.setItem(LS, JSON.stringify(this.data)); } catch (e) { S.noPersist = true; } },
   async put(c, id, obj) {
     obj = cl(obj); const prev = (this.data[c] || {})[id];
+    cierreGuard(c, prev, obj);
     this.data[c] = this.data[c] || {}; this.data[c][id] = obj;
     try { if (this.db) await this.db.collection(c).doc(id).set(obj); else this.persist(); }
     catch (e) { if (prev === undefined) delete this.data[c][id]; else this.data[c][id] = prev; queueRefresh(); throw e; }
     queueRefresh();
   },
   async del(c, id) {
-    const prev = (this.data[c] || {})[id]; if (this.data[c]) delete this.data[c][id];
+    const prev = (this.data[c] || {})[id]; cierreGuard(c, prev, null); if (this.data[c]) delete this.data[c][id];
     try { if (this.db) await this.db.collection(c).doc(id).delete(); else this.persist(); }
     catch (e) { if (prev !== undefined) this.data[c][id] = prev; queueRefresh(); throw e; }
     queueRefresh();
@@ -258,7 +264,7 @@ S.col = c => Store.col(c);
 const vals = c => Object.entries(Store.col(c)).map(([id, x]) => Object.assign({}, x, { id }));
 let rq = 0;
 function queueRefresh() { if (rq) return; rq = setTimeout(() => { rq = 0; refresh(); }, 30); }
-function refresh() { if (S.modal || S.editor) { S.stale = true; return; } render(); }
+function refresh() { if (S.modal || S.editor || S.holdRender) { S.stale = true; return; } render(); }
 
 /* ============ configuración ============ */
 const DEF = { empresa: 'Prixma Art', sistema: 'Prixma Art', ruc: '', dv: '', direccion: '', telefono: '', email: '', itbms: 7, fondoCaja: 0, stockNegativo: false, pie: 'Gracias por su preferencia.', pFac: 'FAC-', pCot: 'COT-', pNc: 'NC-', pCom: 'COM-', pCaja: 'VM-', driveAuto: true, driveFacturas: '1zqXj_cAxVDNQFyC27RkdKw7E-vcpuLoU', driveCotizaciones: '1b0wqaRiYre88-1o_uw_EumOOqCoBtVkr', driveInventario: '1xIL1E_zPYbHt3OrhITXo6h6nVu9n0xaS', driveNotas: '1JjKkrcDhAsHoB-hWEQ3PD1fpU2Kj3TuH', driveCompras: '1tVDe2bc-Fi1wnRv1B6CMcL4XCdE82Vf_', driveCaja: '1PASk7gw0_vW3BsEH-80WsOuikujgXOw_', driveContabilidad: '1LAC_CQ7t8f_1WU2uV1O9irgcA7z-gweK', driveRecibidas: '16ukVIC6MIvZjQX6bYLQYqfYdfSPzsxWc', driveOrdenes: '1qYNzUw8lykEdEiIjlFW9gGbIWt5GQq8W', driveOrdVencidas: '1IXPs29vRQ5UJeBzVD7HB-0_vHDjCRULw', driveClientes: '1gaSR8Nwyj2pIrCqJYKd_2z3iVmT7lGup', driveRespaldos: '1XxuqWjIwsqqkQ6Lapw2qPcSXHfVG9opk', logo: '', logoR: 0 };
@@ -267,7 +273,7 @@ const ROLES = { admin: 'Administrador', contador: 'Contabilidad', vendedor: 'Ven
 const ACCESS = {
   inicio: ['admin', 'contador', 'vendedor', 'colaborador'], ordenes: ['colaborador'], resumen: ['admin', 'contador', 'vendedor'], facturas: ['admin', 'contador', 'vendedor'], cotizaciones: ['admin', 'contador', 'vendedor'],
   notas: ['admin', 'contador'], clientes: ['admin', 'contador', 'vendedor'], inventario: ['admin', 'contador', 'vendedor'],
-  compras: ['admin', 'contador'], caja: ['admin', 'contador'], contabilidad: ['admin', 'contador'],
+  compras: ['admin', 'contador'], caja: ['admin', 'contador'], contabilidad: ['admin', 'contador'], analisis: ['admin', 'contador'],
   usuarios: ['admin'], config: ['admin'], respaldo: ['admin']
 };
 const can = v => !!S.user && (ACCESS[v] || []).includes(S.user.rol);
@@ -366,7 +372,7 @@ function bindAuth(first) {
 /* ============ cascarón ============ */
 const NAV = [['Ventas', [['inicio', 'Inicio'], ['resumen', 'Resumen'], ['facturas', 'Facturas'], ['cotizaciones', 'Cotizaciones'], ['notas', 'Notas de crédito'], ['clientes', 'Clientes']]],
 ['Inventario', [['inventario', 'Inventario'], ['compras', 'Compras e insumos']]],
-['Finanzas', [['caja', 'Caja menuda'], ['contabilidad', 'Contabilidad']]],
+['Finanzas', [['caja', 'Caja menuda'], ['contabilidad', 'Contabilidad'], ['analisis', 'Análisis financiero']]],
 ['Producción', [['ordenes', 'Órdenes de trabajo']]],
 ['Sistema', [['usuarios', 'Usuarios'], ['config', 'Configuración'], ['respaldo', 'Respaldo']]]];
 /* ---- Bloqueo de documentos abiertos ---- */
@@ -586,7 +592,7 @@ async function edSave() {
       for (const pid of new Set([...Object.keys(q0), ...Object.keys(q1)])) { const diff = r3((q1[pid] || 0) - (q0[pid] || 0)); if (Math.abs(diff) > 1e-9) await moveStock(pid, -diff, diff > 0 ? 'venta' : 'devolucion_venta', old.numero, 'Edición de factura en proceso'); }
       toast(`Factura ${old.numero} actualizada`); const fin = o.etapa !== 'produccion'; S.editor = null; S.view = 'facturas'; S.stale = false; render(); viewDoc('factura', ed.id); if (fin) autoArchive('factura', ed.id);
     } else if (kind === 'factura') {
-      const n = await Store.nextNum('FAC'); const numero = c.pFac + pad(n);
+      cierreOk(d.fecha); const n = await Store.nextNum('FAC'); const numero = c.pFac + pad(n);
       const nCli = d.clienteId ? await Store.nextNum('cli_' + d.clienteId + '_FAC') : null;
       lineas.forEach(l => { const p = Store.col('productos')[l.pid]; if (p && p.tipo !== 'servicio') l.costo = p.costo || 0; }); const id = uid(); const credito = d.formaPago === 'credito'; const ab = Math.min(r2(num(d.abono)), t.total);
       const doc = { numero, nCliente: nCli, clienteId: d.clienteId || '', cli: cliSnap(d.clienteId), fecha: d.fecha, ts: Date.now(), lineas, subtotal: t.subtotal, itbms: t.itbms, total: t.total, descPct: dpct, descuento: t.descuento, formaPago: d.formaPago, estadoPago: (credito || (ab > 0 && ab < t.total)) ? 'pendiente' : 'pagada', abonos: ab > 0 && (credito || ab < t.total) ? [{ fecha: d.fecha, monto: ab, metodo: d.formaPago, ts: Date.now(), usuario: user }] : [], atencion: (d.atencion || '').trim(), descripcion: (d.descripcion || '').trim(), etapa: d.etapa || '', modoPrecio: 'mas', notas: d.notas || '', devuelto: {}, usuario: user, cotizacionId: d.cotizacionId || '' };
@@ -604,7 +610,7 @@ async function edSave() {
       }
       await Store.put('cotizaciones', id, doc); toast(`Cotización ${doc.numero} guardada`); S.editor = null; S.view = 'cotizaciones'; S.stale = false; render(); if (!ed.id) { viewDoc('cotizacion', id); autoArchive('cotizacion', id); }
     } else {
-      const n = await Store.nextNum('COMP'); const numero = c.pCom + pad(n); const id = uid(); const pv = Store.col('proveedores')[d.proveedorId];
+      cierreOk(d.fecha); const n = await Store.nextNum('COMP'); const numero = c.pCom + pad(n); const id = uid(); const pv = Store.col('proveedores')[d.proveedorId];
       const doc = { numero, proveedorId: d.proveedorId || '', prov: pv ? { nombre: pv.nombre, ruc: pv.ruc || '', dv: pv.dv || '' } : { nombre: 'Sin proveedor' }, nFactura: d.nFactura || '', fecha: d.fecha, ts: Date.now(), lineas, subtotal: t.subtotal, itbms: t.itbms, total: t.total, estadoPago: d.estadoPago, notas: d.notas || '', usuario: user, anulada: false };
       await Store.put('compras', id, doc);
       for (const l of lineas) if (l.pid) await moveStock(l.pid, l.cant, 'compra', numero, '', { costo: l.precio });
@@ -694,7 +700,7 @@ async function saveFile(name, data) {
   const blob = new Blob([data]); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
 }
 const csvCell = v => { const s = String(v ?? ''); return /[",\n;]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
-const CSVF = { facturas: 'driveFacturas', cotizaciones: 'driveCotizaciones', notas: 'driveNotas', compras: 'driveCompras', caja: 'driveCaja', clientes: 'driveClientes', inventario: 'driveInventario', contabilidad: 'driveContabilidad' };
+const CSVF = { facturas: 'driveFacturas', cotizaciones: 'driveCotizaciones', notas: 'driveNotas', compras: 'driveCompras', caja: 'driveCaja', clientes: 'driveClientes', inventario: 'driveInventario', contabilidad: 'driveContabilidad', analisis: 'driveContabilidad' };
 async function toDriveCopy(fk, name, data, mime) {
   if (!fk || !canUp() || !cfg()[fk] || !cfg().driveAuto || S.noDrive) return;
   try { await driveUpload(fk, name, toB64(typeof data === 'string' ? new TextEncoder().encode(data) : data), mime); toast('Copia guardada en Drive'); } catch (e) { toast('No se guardó la copia en Drive: ' + mcpErr(e), 'bad'); }
@@ -809,7 +815,7 @@ VIEWS.resumen = () => {
 
 /* ---- Inicio limpio: logo y botones ---- */
 const HOME = [['ordenes', 'Órdenes de trabajo', 'Trabajos por hacer (sin precios)', 'var(--p1)'], ['facturas', 'Facturas', 'Emitir y consultar', 'var(--p1)'], ['cotizaciones', 'Cotizaciones', 'Presupuestos para clientes', 'var(--p1)'], ['cotizaciones', 'Órdenes de trabajo y proceso', 'Sin precios y con precios', 'var(--p1)', 'orden'], ['notas', 'Notas de crédito', 'Devoluciones y ajustes', 'var(--p1)'], ['clientes', 'Clientes', 'Cédula, RUC y historial', 'var(--p4)'],
-['inventario', 'Inventario', 'Agregar y ver existencias', 'var(--p3)'], ['compras', 'Compras e insumos', 'Proveedores y compras', 'var(--p3)'], ['caja', 'Caja menuda', 'Ingresos y gastos', 'var(--p2)'], ['contabilidad', 'Contabilidad', 'Diario, mayor y balances', 'var(--p2)'],
+['inventario', 'Inventario', 'Agregar y ver existencias', 'var(--p3)'], ['compras', 'Compras e insumos', 'Proveedores y compras', 'var(--p3)'], ['caja', 'Caja menuda', 'Ingresos y gastos', 'var(--p2)'], ['contabilidad', 'Contabilidad', 'Diario, mayor y balances', 'var(--p2)'], ['analisis', 'Análisis financiero', 'Resultados, flujo, ITBMS y cierres', 'var(--p2)'],
 ['resumen', 'Resumen', 'Ventas del mes y alertas', 'var(--p4)'], ['usuarios', 'Usuarios', 'Crear y administrar accesos', 'var(--accent)'], ['config', 'Configuración', 'Nombre, ITBMS y datos', 'var(--accent)'], ['respaldo', 'Respaldo', 'Copia y migración', 'var(--accent)']];
 VIEWS.ordenes = () => `${head('Órdenes de trabajo', 'Trabajos pendientes: solo cantidades y descripción, sin precios')}<div id="list">${LISTS.ordenes()}</div>`;
 LISTS.ordenes = () => {
@@ -841,6 +847,7 @@ function avisosHTML() {
     const por = vals('cotizaciones').filter(c => c.estado === 'pendiente' && !cotVencida(c) && addDaysISO(c.fecha, 15) <= addDaysISO(t, 3)).length; if (por) A_.push(['warn', `${por} cotización(es) vencen en 3 días o menos`, 'cotizaciones', 'vigentes']);
     const ve = vals('cotizaciones').filter(cotVencida).length; if (ve) A_.push(['warn', `${ve} cotización(es) vencida(s)`, 'cotizaciones', 'vencidas']);
     const ov = ords.filter(ordVencida).length; if (ov) A_.push(['warn', `${ov} orden(es) con más de 15 días sin facturar`, 'cotizaciones', 'orden']);
+    if (can('analisis')) presAlertas().forEach(a => A_.push([a[0], 'Presupuesto · ' + a[1], 'analisis', 'presup']));
     const low = vals('productos').filter(p => p.activo !== false && p.tipo !== 'servicio' && (p.stock || 0) <= (p.minimo || 0)).length; if (low) A_.push(['warn', `${low} producto(s) con stock bajo`, 'inventario', '']);
   }
   if (!A_.length) return '';
@@ -1045,7 +1052,7 @@ function cajaModal(tipo) {
     onSave: async d => {
       const m = num(d.monto), itb = num(d.itbms); if (out && itb > m) throw new Error('El ITBMS no puede ser mayor que el monto.');
       if (out && m > saldoCaja() + 1e-9) throw new Error(`El gasto supera el saldo de caja (${money(saldoCaja())}). Registra primero una reposición.`);
-      const n = await Store.nextNum('CAJA'); await Store.put('caja', uid(), { numero: cfg().pCaja + pad(n, 5), tipo, fecha: d.fecha, ts: Date.now(), concepto: d.concepto.trim(), categoria: out ? d.categoria : 'Reposición', comprobante: d.comprobante || '', monto: r2(m), itbms: out ? r2(itb) : 0, usuario: S.user.usuario, anulado: false }); toast('Movimiento registrado');
+      cierreOk(d.fecha); const n = await Store.nextNum('CAJA'); await Store.put('caja', uid(), { numero: cfg().pCaja + pad(n, 5), tipo, fecha: d.fecha, ts: Date.now(), concepto: d.concepto.trim(), categoria: out ? d.categoria : 'Reposición', comprobante: d.comprobante || '', monto: r2(m), itbms: out ? r2(itb) : 0, usuario: S.user.usuario, anulado: false }); toast('Movimiento registrado');
     }
   });
 }
@@ -1186,6 +1193,213 @@ VIEWS.contabilidad = () => {
   }
   return `${head('Contabilidad', 'Libros, balances y estados financieros calculados con tus documentos', `<button class="btn pri" data-act="newAsiento">Asiento manual</button>`)}${bar}${tabsHTML('contabilidad', ctaTab)}${body}`;
 };
+/* ---- Análisis financiero ---- */
+const MESC = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+const anMes = () => S.anMes || today().slice(0, 7);
+const anAnio = () => S.anAnio || today().slice(0, 4);
+const mesLbl = m => { const [y, mm] = String(m).split('-'); return (MESC[+mm - 1] || mm) + ' ' + y; };
+const mesIni = m => m + '-01';
+const mesFin = m => { const [y, mm] = m.split('-').map(Number); return new Date(Date.UTC(y, mm, 0)).toISOString().slice(0, 10); };
+const mesPrev = m => { const [y, mm] = m.split('-').map(Number); return new Date(Date.UTC(y, mm - 2, 1)).toISOString().slice(0, 7); };
+const slugC = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
+const anTab = [['mensual', 'Resultados por mes'], ['flujo', 'Flujo de caja'], ['cxc', 'Cobrar y pagar'], ['itbms', 'ITBMS del mes'], ['gastos', 'Gastos por categoría'], ['presup', 'Presupuesto'], ['conc', 'Conciliación bancaria'], ['cierre', 'Cierre de mes']];
+const anYears = () => { const js = journal().filter(a => a.fecha > '1990').map(a => +a.fecha.slice(0, 4)), top = +today().slice(0, 4), y0 = Math.min(top, ...js), o = []; for (let y = top; y >= y0; y--) o.push(y); return o; };
+const anCtl = k => k === 'mes' ? `<div class="bar"><label class="muted small" for="an_mes">Mes</label><input type="month" id="an_mes" data-chg="anMes" value="${anMes()}" aria-label="Mes" style="width:auto"></div>` : `<div class="bar"><label class="muted small" for="an_anio">Año</label><select id="an_anio" data-chg="anAnio" aria-label="Año" style="width:auto">${anYears().map(y => `<option ${String(y) === anAnio() ? 'selected' : ''}>${y}</option>`).join('')}</select></div>`;
+const anBar = (v, max, cls = '') => `<div class="abar ${cls}"><i style="width:${max > 0 ? Math.max(0, Math.min(100, v / max * 100)) : 0}%"></i></div>`;
+const anRow = (t, v, b) => `<tr><td>${b ? '<b>' + t + '</b>' : t}</td><td class="n">${b ? '<b>' + money(v) + '</b>' : money(v)}</td></tr>`;
+
+/* Cierre de mes: nadie crea ni cambia documentos con fecha en un mes cerrado */
+const cierres = () => ((Store.col('settings').cierres || {}).lista || []);
+const mesCerrado = m => cierres().some(x => x.mes === m);
+const CIERRE_COLS = { facturas: 1, notas: 1, compras: 1, recibidas: 1, caja: 1, asientos: 1 };
+function cierreOk(fecha) { const m = String(fecha || '').slice(0, 7); if (m && mesCerrado(m)) throw new Error(`El mes ${mesLbl(m)} está cerrado. El administrador puede reabrirlo en Análisis financiero > Cierre de mes.`); }
+function cierreGuard(c, prev, obj) {
+  if (S.noGuard || !CIERRE_COLS[c] || !cierres().length) return;
+  if (!obj) { if (prev) cierreOk(prev.fecha); return; }
+  if (!prev) { cierreOk(obj.fecha); return; }
+  const cambia = ['total', 'subtotal', 'itbms', 'monto'].some(k => r2(num(prev[k])) !== r2(num(obj[k]))) || !!prev.anulada !== !!obj.anulada || !!prev.anulado !== !!obj.anulado || prev.fecha !== obj.fecha;
+  if (cambia) { cierreOk(prev.fecha); cierreOk(obj.fecha); }
+  const ds = o => [o.fechaCobro, o.fechaPago, ...(o.abonos || []).map(a => a.fecha)].filter(Boolean), pd = new Set(ds(prev));
+  ds(obj).forEach(d => { if (!pd.has(d)) cierreOk(d); });
+}
+
+/* Cálculos */
+function plMes(J, ini, fin) {
+  const m = accTotals(J, fin, ini), nat = c => natBal(c, m[c]);
+  const vn = r2(nat('4101') + nat('4102')), costo = nat('5101'), ub = r2(vn - costo);
+  const gastos = r2(Object.keys(ACC).filter(c => ACC[c][1] === 'G' && c !== '5101').reduce((s, c) => s + nat(c), 0));
+  return { vn, costo, ub, gastos, un: r2(ub - gastos) };
+}
+const PRES_CATS = [['caja_transporte', 'Caja menuda · Transporte'], ['caja_alimentacion', 'Caja menuda · Alimentación'], ['caja_papeleria', 'Caja menuda · Papelería'], ['caja_limpieza', 'Caja menuda · Limpieza'], ['caja_mantenimiento', 'Caja menuda · Mantenimiento'], ['caja_servicios', 'Caja menuda · Servicios'], ['caja_varios', 'Caja menuda · Varios'], ['6102', 'Salarios'], ['6103', 'Alquiler'], ['6104', 'Servicios básicos'], ['6105', 'Gastos bancarios'], ['6106', 'Otros gastos'], ['6201', 'Compras y gastos varios'], ['6301', 'Mermas y ajustes de inventario']];
+const catLabel = k => { const p = PRES_CATS.find(x => x[0] === k); return p ? p[1] : (ACC[k] ? ACC[k][0] : k); };
+function gastosCat(J, ini, fin) {
+  const cc = {}; vals('caja').forEach(x => { cc[x.numero] = x.categoria || 'Varios'; });
+  const m = {};
+  J.forEach(a => { if (a.fecha < ini || a.fecha > fin) return; a.L.forEach(l => { if (!ACC[l.c] || ACC[l.c][1] !== 'G' || l.c === '5101') return; const k = l.c === '6101' ? 'caja_' + slugC(cc[a.ref] || 'Varios') : l.c, o = m[k] || (m[k] = { k, lab: catLabel(k), v: 0 }); if (l.c === '6101' && !PRES_CATS.some(x => x[0] === k)) o.lab = 'Caja menuda · ' + (cc[a.ref] || 'Varios'); o.v = r2(o.v + l.d - l.h); }); });
+  return m;
+}
+function presAlertas() {
+  const it = (Store.col('settings').presupuesto || {}).items || {}; if (!Object.values(it).some(v => num(v) > 0)) return [];
+  const mm = today().slice(0, 7), g = gastosCat(journal(), mesIni(mm), mesFin(mm)), out = [];
+  Object.keys(it).forEach(k => { const b = num(it[k]); if (b <= 0) return; const v = g[k] ? g[k].v : 0, p = v / b * 100; if (p >= 80) out.push([p >= 100 ? 'bad' : 'warn', `${catLabel(k)}: gastado ${money(v)} de ${money(b)} (${Math.round(p)} %)`]); });
+  return out;
+}
+
+/* Extracto bancario */
+function csvRows(text) {
+  text = String(text).replace(/^\ufeff/, ''); const first = text.split(/\r?\n/)[0] || '', dl = [';', '\t', ','].map(d => [d, first.split(d).length]).sort((a, b) => b[1] - a[1])[0][0];
+  const rows = []; let row = [], cur = '', q = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (q) { if (ch === '"') { if (text[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += ch; }
+    else if (ch === '"') q = true; else if (ch === dl) { row.push(cur); cur = ''; }
+    else if (ch === '\n' || ch === '\r') { if (ch === '\r' && text[i + 1] === '\n') i++; row.push(cur); cur = ''; if (row.some(x => x.trim())) rows.push(row); row = []; }
+    else cur += ch;
+  }
+  row.push(cur); if (row.some(x => x.trim())) rows.push(row); return rows;
+}
+function parseNum(s) {
+  s = String(s == null ? '' : s).trim(); if (!s) return 0; const neg = /^\(.*\)$/.test(s) || /-\s*$/.test(s) || /^-/.test(s); s = s.replace(/[^\d.,]/g, '');
+  const lc = s.lastIndexOf(','), ld = s.lastIndexOf('.');
+  if (lc > ld) { const dec = s.length - lc - 1; s = dec <= 2 ? s.replace(/\./g, '').replace(',', '.') : s.replace(/,/g, ''); } else s = s.replace(/,/g, '');
+  const n = parseFloat(s); return isFinite(n) ? (neg ? -Math.abs(n) : n) : 0;
+}
+function parseFecha(s) {
+  s = String(s || '').trim(); let m = s.match(/^(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})/);
+  if (!m) { m = s.match(/^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{2,4})/); if (m) m = [m[0], m[3].length === 2 ? '20' + m[3] : m[3], m[2], m[1]]; }
+  if (!m || +m[2] < 1 || +m[2] > 12 || +m[3] < 1 || +m[3] > 31) return ''; return `${m[1]}-${String(m[2]).padStart(2, '0')}-${String(m[3]).padStart(2, '0')}`;
+}
+function parseExtracto(rows) {
+  if (!rows.length) return [];
+  const H = rows[0].map(x => qnorm(x)), find = re => H.findIndex(h => re.test(h));
+  let iF = find(/fecha|date/), iD = find(/descrip|detalle|concepto|referencia|memo|movimiento|transaccion/), iM = find(/^(monto|importe|amount|valor)/), iDb = find(/debito|debit|retiro|cargo|salida/), iCr = find(/credito|credit|deposito|abono|entrada/), start = 1;
+  if (iF < 0 || (iM < 0 && iDb < 0 && iCr < 0)) { iF = 0; iD = 1; iM = 2; iDb = -1; iCr = -1; start = parseFecha(rows[0][0]) ? 0 : 1; }
+  if (iD < 0) iD = H.findIndex((h, i) => i !== iF && i !== iM && i !== iDb && i !== iCr);
+  const out = [];
+  rows.slice(start).forEach(r => { const fecha = parseFecha(r[iF]); if (!fecha) return; const monto = r2(iM >= 0 ? parseNum(r[iM]) : parseNum(r[iCr]) - Math.abs(parseNum(r[iDb]))); if (!monto) return; out.push({ fecha, desc: String(r[iD] || '').trim().slice(0, 120), monto }); });
+  return out.sort((a, b) => a.fecha.localeCompare(b.fecha));
+}
+function conciliar(banco, sis) {
+  const used = new Set(), res = { ok: [], soloBanco: [], soloSis: [] }, dd = (a, b) => Math.abs(Math.round((new Date(a) - new Date(b)) / 864e5));
+  banco.forEach(b => { let best = -1, bd = 99; sis.forEach((s, i) => { if (used.has(i) || Math.abs(s.monto - b.monto) > 0.005) return; const d = dd(s.fecha, b.fecha); if (d <= 5 && d < bd) { best = i; bd = d; } }); if (best >= 0) { used.add(best); res.ok.push([b, sis[best]]); } else res.soloBanco.push(b); });
+  sis.forEach((s, i) => { if (!used.has(i) && !s.fuera) res.soloSis.push(s); });
+  return res;
+}
+function sisBanco(J, ini, fin) {
+  const a0 = addDaysISO(ini, -5), a1 = addDaysISO(fin, 5), out = [];
+  J.forEach(a => { if (a.fecha < a0 || a.fecha > a1) return; const v = r2(a.L.filter(l => l.c === '1101').reduce((s, l) => s + l.d - l.h, 0)); if (v) out.push({ fecha: a.fecha, ref: a.ref, concepto: a.concepto, monto: v, fuera: a.fecha < ini || a.fecha > fin }); });
+  return out;
+}
+async function concCargar(file) {
+  if (!file) return; const m = anMes(), ini = mesIni(m), fin = mesFin(m);
+  let rows; try { rows = parseExtracto(csvRows(await file.text())); } catch (e) { return toast('No se pudo leer el archivo. Usa el extracto en formato CSV.', 'bad'); }
+  const mine = rows.filter(r => r.fecha >= ini && r.fecha <= fin).slice(0, 3000);
+  if (!mine.length) return toast(`El archivo no trae movimientos de ${mesLbl(m)}. Revisa el mes elegido y que las fechas estén como día/mes/año.`, 'bad');
+  const prev = Store.col('settings')['conc_' + m] || {};
+  await Store.put('settings', 'conc_' + m, Object.assign({}, prev, { mes: m, archivo: file.name, ts: Date.now(), usuario: S.user.usuario, banco: mine })); toast(`Extracto cargado: ${mine.length} movimientos`);
+}
+
+/* Vista */
+VIEWS.analisis = () => {
+  const tab = curTab('analisis', 'mensual'), J = journal(), csvBtn = `<div class="actions"><button class="btn" data-act="csv">Descargar CSV</button></div>`, t = today();
+  let ctl = '', body = '';
+  if (tab === 'mensual') {
+    ctl = anCtl('anio'); const y = anAnio(), cols = [];
+    for (let i = 1; i <= 12; i++) { const mm = y + '-' + String(i).padStart(2, '0'); cols.push([mm, plMes(J, mesIni(mm), mesFin(mm))]); }
+    const T = cols.reduce((a, [, p]) => ({ vn: r2(a.vn + p.vn), costo: r2(a.costo + p.costo), ub: r2(a.ub + p.ub), gastos: r2(a.gastos + p.gastos), un: r2(a.un + p.un) }), { vn: 0, costo: 0, ub: 0, gastos: 0, un: 0 });
+    const defs = [['Ventas netas', 'vn'], ['Costo de ventas', 'costo'], ['Utilidad bruta', 'ub'], ['Gastos operativos', 'gastos'], ['Utilidad neta', 'un']], bold = k => k === 'ub' || k === 'un';
+    const mg = p => p.vn ? Math.round(p.un / p.vn * 1000) / 10 + ' %' : '—';
+    S.csv = [['Concepto', ...cols.map(([m]) => mesLbl(m)), 'Total ' + y], ...defs.map(([n, k]) => [n, ...cols.map(([, p]) => p[k]), T[k]]), ['Margen neto', ...cols.map(([, p]) => mg(p)), mg(T)]]; S.csvName = 'resultados-por-mes-' + y;
+    const mx = Math.max(1, ...cols.map(([, p]) => Math.max(Math.abs(p.vn), Math.abs(p.un))));
+    const chart = `<div style="overflow-x:auto"><div class="achart" role="img" aria-label="Ventas netas y utilidad neta por mes de ${y}">${cols.map(([m, p]) => `<div class="ac"><div class="bars"><div class="ab v" style="height:${Math.max(1, Math.abs(p.vn) / mx * 100)}%" title="Ventas ${money(p.vn)}"></div><div class="ab ${p.un < 0 ? 'neg' : 'u'}" style="height:${Math.max(1, Math.abs(p.un) / mx * 100)}%" title="Utilidad ${money(p.un)}"></div></div><span>${MESC[+m.slice(5) - 1]}</span></div>`).join('')}</div></div><div class="muted small" style="display:flex;gap:14px;flex-wrap:wrap"><span><i class="dot v"></i> Ventas netas</span><span><i class="dot u"></i> Utilidad neta</span><span><i class="dot neg"></i> Pérdida</span></div>`;
+    const head2 = [['Concepto'], ...cols.map(([m]) => [MESC[+m.slice(5) - 1], 'n']), ['Total ' + y, 'n']];
+    const rows = defs.map(([n, k]) => `<tr><td>${bold(k) ? '<b>' + n + '</b>' : n}</td>${cols.map(([, p]) => `<td class="n" style="${k === 'un' && p.un < 0 ? 'color:var(--bad)' : ''}">${bold(k) ? '<b>' + money(p[k]) + '</b>' : money(p[k])}</td>`).join('')}<td class="n"><b>${money(T[k])}</b></td></tr>`);
+    rows.push(`<tr><td class="muted">Margen neto</td>${cols.map(([, p]) => `<td class="n muted">${mg(p)}</td>`).join('')}<td class="n muted">${mg(T)}</td></tr>`);
+    body = `<div class="tiles"><div class="tile"><span>Ventas netas ${y}</span><b>${money(T.vn)}</b><small>Sin ITBMS y sin devoluciones</small></div><div class="tile"><span>Utilidad bruta</span><b>${money(T.ub)}</b><small>Ventas menos costo de ventas</small></div><div class="tile"><span>Utilidad neta</span><b style="color:${T.un < 0 ? 'var(--bad)' : 'var(--good)'}">${money(T.un)}</b><small>Margen ${mg(T)}</small></div></div>${chart}${csvBtn}${tableHTML(head2, rows, '')}<p class="note small" style="margin:0">Se calcula con los asientos del libro diario, igual que el Estado de resultados de Contabilidad, pero mes por mes.</p>`;
+  } else if (tab === 'flujo') {
+    ctl = anCtl('anio'); const y = anAnio(), CASH = c => c === '1101' || c === '1102';
+    const mov = J.map(a => ({ a, d: r2(a.L.filter(l => CASH(l.c)).reduce((s, l) => s + l.d - l.h, 0)) })).filter(x => x.d);
+    let saldo = r2(mov.filter(x => x.a.fecha < y + '-01-01').reduce((s, x) => s + x.d, 0)); const cols = [];
+    for (let i = 1; i <= 12; i++) {
+      const mm = y + '-' + String(i).padStart(2, '0'), ini = mesIni(mm), fin = mesFin(mm), o = { ini: saldo, cobros: 0, otras: 0, prov: 0, gastos: 0 };
+      mov.filter(x => x.a.fecha >= ini && x.a.fecha <= fin).forEach(x => { if (x.d > 0) { if (['venta', 'cobro'].includes(x.a.tipo)) o.cobros = r2(o.cobros + x.d); else o.otras = r2(o.otras + x.d); } else if (['compra', 'recibida', 'pago'].includes(x.a.tipo)) o.prov = r2(o.prov - x.d); else o.gastos = r2(o.gastos - x.d); });
+      o.neto = r2(o.cobros + o.otras - o.prov - o.gastos); saldo = r2(saldo + o.neto); o.fin = saldo; cols.push([mm, o]);
+    }
+    const hoy = r2(mov.filter(x => x.a.fecha <= t).reduce((s, x) => s + x.d, 0)), d90 = addDaysISO(t, -90), sal90 = r2(-mov.filter(x => x.d < 0 && x.a.fecha > d90 && x.a.fecha <= t).reduce((s, x) => s + x.d, 0)), prom = r2(sal90 / 3);
+    const sumK = k => r2(cols.reduce((s, [, o]) => s + o[k], 0));
+    const defs = [['Cobros de clientes', 'cobros', 1], ['Otras entradas', 'otras', 1], ['Pagos a proveedores y compras', 'prov', -1], ['Gastos y otras salidas', 'gastos', -1]];
+    S.csv = [['Concepto', ...cols.map(([m]) => mesLbl(m))], ['Saldo inicial', ...cols.map(([, o]) => o.ini)], ...defs.map(([n, k, s]) => [n, ...cols.map(([, o]) => s * o[k])]), ['Flujo neto', ...cols.map(([, o]) => o.neto)], ['Saldo final', ...cols.map(([, o]) => o.fin)]]; S.csvName = 'flujo-de-caja-' + y;
+    const rows = [`<tr><td class="muted">Saldo inicial</td>${cols.map(([, o]) => `<td class="n muted">${money(o.ini)}</td>`).join('')}<td class="n"></td></tr>`,
+    ...defs.map(([n, k, s]) => `<tr><td>${n}</td>${cols.map(([, o]) => `<td class="n">${o[k] ? (s < 0 ? '-' : '') + money(o[k]) : '—'}</td>`).join('')}<td class="n"><b>${s < 0 ? '-' : ''}${money(sumK(k))}</b></td></tr>`),
+    `<tr><td><b>Flujo neto</b></td>${cols.map(([, o]) => `<td class="n" style="color:${o.neto < 0 ? 'var(--bad)' : 'var(--good)'}"><b>${money(o.neto)}</b></td>`).join('')}<td class="n"><b>${money(sumK('neto'))}</b></td></tr>`,
+    `<tr><td><b>Saldo final</b></td>${cols.map(([, o]) => `<td class="n"><b>${money(o.fin)}</b></td>`).join('')}<td class="n"></td></tr>`];
+    body = `<div class="tiles"><div class="tile"><span>Disponible hoy</span><b>${money(hoy)}</b><small>Bancos más caja menuda</small></div><div class="tile"><span>Gasto mensual promedio</span><b>${money(prom)}</b><small>Salidas de los últimos 90 días</small></div><div class="tile"><span>Alcanza para</span><b>${prom > 0 && hoy > 0 ? (Math.round(hoy / prom * 10) / 10) + ' meses' : '—'}</b><small>Al ritmo de gasto actual</small></div></div>${csvBtn}${tableHTML([['Concepto'], ...cols.map(([m]) => [MESC[+m.slice(5) - 1], 'n']), ['Total ' + y, 'n']], rows, '')}<p class="note small" style="margin:0">Es dinero que realmente entró o salió: una venta a crédito cuenta cuando la cobras y una compra a crédito cuando la pagas. Las ventas pendientes están en la pestaña Cobrar y pagar.</p>`;
+  } else if (tab === 'cxc') {
+    const dias = f => Math.max(0, Math.round((new Date(t) - new Date(f)) / 864e5)), bk = d => d <= 30 ? 0 : d <= 60 ? 1 : d <= 90 ? 2 : 3;
+    const group = items => { const m = {}; items.forEach(x => { const k = x.k || 'Sin nombre', r = m[k] || (m[k] = [0, 0, 0, 0]), b = bk(dias(x.f)); r[b] = r2(r[b] + x.a); }); return Object.entries(m).map(([k, r]) => [k, r, r2(r[0] + r[1] + r[2] + r[3])]).sort((a, b) => b[2] - a[2]); };
+    const cxc = group(porCobrar().map(f => ({ k: f.cli.nombre, f: f.fecha, a: saldoF(f) })));
+    const cxp = group([...vals('compras').filter(c => c.estadoPago === 'pendiente' && !c.anulada).map(c => ({ k: c.prov.nombre, f: c.fecha, a: c.total })), ...vals('recibidas').filter(c => c.estadoPago === 'pendiente' && !c.anulada).map(c => ({ k: c.proveedor, f: c.fecha, a: c.total }))]);
+    const tot = g => [0, 1, 2, 3].map(i => r2(g.reduce((s, x) => s + x[1][i], 0))), tc = tot(cxc), tp = tot(cxp), sc = r2(tc.reduce((a, b) => a + b, 0)), sp = r2(tp.reduce((a, b) => a + b, 0));
+    const tbl = (g, tt, who) => tableHTML([[who], ['0 a 30 días', 'n'], ['31 a 60', 'n'], ['61 a 90', 'n'], ['Más de 90', 'n'], ['Total', 'n']], g.map(([k, r, s]) => `<tr><td>${esc(k)}</td>${r.map((v, i) => `<td class="n" style="${i >= 2 && v ? 'color:var(--bad)' : ''}">${v ? money(v) : '—'}</td>`).join('')}<td class="n"><b>${money(s)}</b></td></tr>`).concat(g.length ? [`<tr><td><b>Total</b></td>${tt.map(v => `<td class="n"><b>${money(v)}</b></td>`).join('')}<td class="n"><b>${money(tt.reduce((a, b) => a + b, 0))}</b></td></tr>`] : []), `No hay saldos pendientes.`);
+    S.csv = [['Tipo', 'Nombre', '0-30', '31-60', '61-90', 'Más de 90', 'Total'], ...cxc.map(([k, r, s]) => ['Por cobrar', k, ...r, s]), ...cxp.map(([k, r, s]) => ['Por pagar', k, ...r, s])]; S.csvName = 'antiguedad-de-saldos';
+    body = `<div class="tiles"><div class="tile"><span>Por cobrar</span><b>${money(sc)}</b><small>${cxc.length} cliente(s)</small></div><div class="tile"><span>Cobros atrasados (más de 60 días)</span><b style="color:${tc[2] + tc[3] > 0 ? 'var(--bad)' : 'var(--good)'}">${money(r2(tc[2] + tc[3]))}</b><small>Llámalos primero</small></div><div class="tile"><span>Por pagar</span><b>${money(sp)}</b><small>${cxp.length} proveedor(es)</small></div><div class="tile"><span>Cobrar menos pagar</span><b style="color:${sc - sp < 0 ? 'var(--bad)' : 'var(--good)'}">${money(r2(sc - sp))}</b></div></div>${csvBtn}<h2>Por cobrar a clientes</h2>${tbl(cxc, tc, 'Cliente')}<h2>Por pagar a proveedores</h2>${tbl(cxp, tp, 'Proveedor')}<p class="note small" style="margin:0">Los días se cuentan desde la fecha del documento hasta hoy. Los cobros parciales (abonos) ya están descontados.</p>`;
+  } else if (tab === 'itbms') {
+    ctl = anCtl('mes'); const m = anMes(), R = resumen(mesIni(m), mesFin(m));
+    const rowsY = []; const y = m.slice(0, 4);
+    for (let i = 1; i <= 12; i++) { const mm = y + '-' + String(i).padStart(2, '0'), r = resumen(mesIni(mm), mesFin(mm)), pagado = r2(r.itbmsC + r.itbmsK + r.itbmsR); rowsY.push([mm, r.itbmsNeto, pagado, r.itbmsPagar]); }
+    S.csv = [['Concepto', 'Monto'], ['ITBMS cobrado en facturas', R.itbmsV], ['ITBMS de notas de crédito', -R.ncItb], ['ITBMS neto cobrado', R.itbmsNeto], ['ITBMS pagado en compras', -R.itbmsC], ['ITBMS pagado en caja menuda', -R.itbmsK], ['ITBMS pagado en facturas recibidas', -R.itbmsR], [R.itbmsPagar >= 0 ? 'ITBMS a pagar' : 'Crédito fiscal a favor', R.itbmsPagar], [], ['Mes ' + y, 'Cobrado neto', 'Pagado', 'Resultado'], ...rowsY.map(([mm, a, b, c]) => [mesLbl(mm), a, b, c])]; S.csvName = 'itbms-' + m;
+    const pagar = R.itbmsPagar >= 0;
+    body = `<div class="tiles"><div class="tile"><span>${pagar ? 'ITBMS a pagar de ' : 'Crédito a favor de '}${mesLbl(m)}</span><b style="color:${pagar ? 'var(--bad)' : 'var(--good)'}">${money(Math.abs(R.itbmsPagar))}</b><small>${pagar ? 'Cobrado menos pagado' : 'Pagaste más ITBMS del que cobraste'}</small></div><div class="tile"><span>Ventas netas del mes</span><b>${money(R.ventasNetas)}</b><small>Base sin ITBMS</small></div><div class="tile"><span>Compras y gastos con ITBMS</span><b>${money(r2(R.compras + R.gastos + R.recibidas))}</b><small>Base sin ITBMS</small></div></div>${csvBtn}
+    <div class="card" style="min-width:0"><h2>ITBMS de ${mesLbl(m)}</h2><table style="min-width:0"><tbody>${anRow('ITBMS cobrado en facturas', R.itbmsV)}${anRow('Menos: ITBMS de notas de crédito', -R.ncItb)}${anRow('ITBMS neto cobrado', R.itbmsNeto, 1)}${anRow('Menos: ITBMS pagado en compras', -R.itbmsC)}${anRow('Menos: ITBMS pagado en caja menuda', -R.itbmsK)}${anRow('Menos: ITBMS pagado en facturas recibidas', -R.itbmsR)}${anRow(pagar ? 'ITBMS a pagar' : 'Crédito fiscal a favor', R.itbmsPagar, 1)}</tbody></table></div>
+    <h2>Todo el año ${y}</h2>${tableHTML([['Mes'], ['Cobrado neto', 'n'], ['Pagado', 'n'], ['Resultado', 'n']], rowsY.map(([mm, a, b, c]) => `<tr><td>${mesLbl(mm)}</td><td class="n">${money(a)}</td><td class="n">${money(b)}</td><td class="n" style="color:${c > 0 ? 'var(--bad)' : c < 0 ? 'var(--good)' : ''}">${money(c)}</td></tr>`), '')}
+    <p class="note small" style="margin:0">Es un cálculo de apoyo con las fechas de tus documentos. Revisa con tu contador la fecha límite de la declaración, los créditos de meses anteriores y las retenciones antes de presentar.</p>`;
+  } else if (tab === 'gastos') {
+    ctl = anCtl('mes'); const m = anMes(), G = Object.values(gastosCat(J, mesIni(m), mesFin(m))).sort((a, b) => b.v - a.v), P = gastosCat(J, mesIni(mesPrev(m)), mesFin(mesPrev(m))), Y = gastosCat(J, m.slice(0, 4) + '-01-01', mesFin(m));
+    const tot = r2(G.reduce((s, x) => s + x.v, 0)), totP = r2(Object.values(P).reduce((s, x) => s + x.v, 0)), totY = r2(Object.values(Y).reduce((s, x) => s + x.v, 0)), costo = plMes(J, mesIni(m), mesFin(m)).costo, mx = G.length ? G[0].v : 0;
+    const vr = (a, b) => b ? Math.round((a - b) / Math.abs(b) * 100) : null;
+    S.csv = [['Categoría', mesLbl(m), '% del total', mesLbl(mesPrev(m)), 'Acumulado ' + m.slice(0, 4)], ...G.map(x => [x.lab, x.v, tot ? Math.round(x.v / tot * 1000) / 10 : 0, P[x.k] ? P[x.k].v : 0, Y[x.k] ? Y[x.k].v : 0]), ['Total', tot, 100, totP, totY]]; S.csvName = 'gastos-por-categoria-' + m;
+    const v0 = vr(tot, totP);
+    body = `<div class="tiles"><div class="tile"><span>Gastos de ${mesLbl(m)}</span><b>${money(tot)}</b><small>${v0 == null ? 'Sin gastos el mes anterior' : (v0 >= 0 ? '+' : '') + v0 + ' % frente a ' + mesLbl(mesPrev(m))}</small></div><div class="tile"><span>Acumulado ${m.slice(0, 4)}</span><b>${money(totY)}</b><small>Hasta ${mesLbl(m)}</small></div><div class="tile"><span>Costo de ventas del mes</span><b>${money(costo)}</b><small>No incluido en los gastos</small></div></div>${csvBtn}
+    ${tableHTML([['Categoría'], ['Este mes', 'n'], [''], ['% del total', 'n'], ['Mes anterior', 'n'], ['Cambio', 'n'], ['Acumulado del año', 'n']], G.map(x => { const pv = P[x.k] ? P[x.k].v : 0, c = vr(x.v, pv); return `<tr><td>${esc(x.lab)}</td><td class="n">${money(x.v)}</td><td style="min-width:110px">${anBar(x.v, mx)}</td><td class="n">${tot ? Math.round(x.v / tot * 100) : 0} %</td><td class="n">${money(pv)}</td><td class="n" style="color:${c > 0 ? 'var(--bad)' : c < 0 ? 'var(--good)' : ''}">${c == null ? '—' : (c > 0 ? '+' : '') + c + ' %'}</td><td class="n">${money(Y[x.k] ? Y[x.k].v : 0)}</td></tr>`; }), 'No hay gastos registrados en este mes.')}
+    <p class="note small" style="margin:0">Incluye caja menuda (por categoría), facturas recibidas, compras que no son inventario, salarios, alquiler y asientos manuales de gastos. Lo que más crece frente al mes anterior aparece en rojo.</p>`;
+  } else if (tab === 'presup') {
+    ctl = anCtl('mes'); const m = anMes(), g = gastosCat(J, mesIni(m), mesFin(m)), it = (Store.col('settings').presupuesto || {}).items || {};
+    const keys = [...PRES_CATS.map(x => x[0]), ...Object.keys(g).filter(k => !PRES_CATS.some(x => x[0] === k))];
+    let tb = 0, tg = 0;
+    const rows = keys.map(k => { const b = num(it[k]), v = g[k] ? g[k].v : 0; tb += b; tg += v; const p = b > 0 ? v / b * 100 : null, st = p == null ? '' : p >= 100 ? badge('Excedido', 'bad') : p >= 80 ? badge('Cerca del límite', 'warn') : badge('Bien', 'good'), cls = p == null ? '' : p >= 100 ? 'bad' : p >= 80 ? 'warn' : 'good';
+      return `<tr><td>${esc(g[k] ? g[k].lab : catLabel(k))}</td><td class="n"><input type="number" step="0.01" min="0" id="pr_${k}" data-pres="${k}" data-hold="1" value="${b || ''}" placeholder="0.00" aria-label="Presupuesto mensual de ${esc(catLabel(k))}" style="width:110px;text-align:right"></td><td class="n">${money(v)}</td><td style="min-width:110px">${p == null ? '' : anBar(v, b, cls)}</td><td class="n">${p == null ? '—' : Math.round(p) + ' %'}</td><td>${st}</td></tr>`; });
+    S.csv = [['Categoría', 'Presupuesto mensual', 'Gastado ' + mesLbl(m)], ...keys.map(k => [catLabel(k), num(it[k]), g[k] ? g[k].v : 0])]; S.csvName = 'presupuesto-' + m;
+    body = `<div class="actions"><button class="btn pri" data-act="presGuardar">Guardar presupuesto</button><button class="btn" data-act="csv">Descargar CSV</button></div><p class="muted small" style="margin:0">Escribe cuánto quieres gastar al mes en cada categoría. Cuando un gasto llega al 80 % o se pasa, aparece un aviso en la pantalla de inicio. Déjalo vacío si no quieres límite.</p>${tableHTML([['Categoría'], ['Presupuesto mensual', 'n'], ['Gastado en ' + mesLbl(m), 'n'], [''], ['Uso', 'n'], ['Estado']], rows.concat([`<tr><td><b>Total</b></td><td class="n"><b>${money(r2(tb))}</b></td><td class="n"><b>${money(r2(tg))}</b></td><td></td><td class="n">${tb > 0 ? Math.round(tg / tb * 100) + ' %' : '—'}</td><td></td></tr>`]), '')}`;
+  } else if (tab === 'conc') {
+    ctl = anCtl('mes'); const m = anMes(), ini = mesIni(m), fin = mesFin(m), doc = Store.col('settings')['conc_' + m];
+    const libros = natBal('1101', accTotals(J, fin, '')['1101']);
+    const up = `<div class="card" style="display:flex;flex-direction:column;gap:10px"><h2>Extracto del banco de ${mesLbl(m)}</h2><p class="muted small" style="margin:0">Descarga el extracto de tu banca en línea en formato CSV (Excel) y cárgalo aquí. Necesita columnas de fecha, descripción y monto (o débito y crédito). Las fechas deben venir como día/mes/año.</p><div class="actions"><label class="btn pri" for="concFile" style="cursor:pointer">${doc ? 'Cargar otro extracto' : 'Cargar extracto (CSV)'}</label><input type="file" id="concFile" accept=".csv,.txt,text/csv" style="position:absolute;left:-9999px" aria-label="Archivo del extracto">${doc ? `<button class="btn" data-act="concBorrar">Quitar extracto</button>` : ''}</div></div>`;
+    if (!doc) body = up + `<p class="note small" style="margin:0">El sistema compara cada movimiento del banco con lo registrado en Bancos (cuenta 1101): mismo monto y fecha con hasta 5 días de diferencia. Lo que no coincide queda a la vista para revisar.</p>`;
+    else {
+      const R = conciliar(doc.banco || [], sisBanco(J, ini, fin)), sb = doc.saldoBanco != null && doc.saldoBanco !== '' ? num(doc.saldoBanco) : null;
+      const netSis = r2(R.soloSis.reduce((s, x) => s + x.monto, 0)), netBan = r2(R.soloBanco.reduce((s, x) => s + x.monto, 0));
+      const adjB = sb == null ? null : r2(sb + netSis), adjL = r2(libros + netBan), dif = adjB == null ? null : r2(adjB - adjL), okc = dif != null && Math.abs(dif) < 0.005;
+      S.conc = R;
+      S.csv = [['Estado', 'Fecha', 'Descripción', 'Monto', 'Referencia en el sistema'], ...R.ok.map(([b, s]) => ['Conciliado', b.fecha, b.desc, b.monto, s.ref]), ...R.soloBanco.map(b => ['Solo en el banco', b.fecha, b.desc, b.monto, '']), ...R.soloSis.map(s => ['Solo en el sistema', s.fecha, s.concepto, s.monto, s.ref])]; S.csvName = 'conciliacion-' + m;
+      const t1 = (arr, empty) => tableHTML([['Fecha'], ['Descripción'], ['Monto', 'n'], ['']], arr, empty);
+      body = up + `<div class="tiles"><div class="tile"><span>Conciliados</span><b>${R.ok.length}</b><small>Movimientos que coinciden</small></div><div class="tile"><span>Solo en el banco</span><b style="color:${R.soloBanco.length ? 'var(--bad)' : 'var(--good)'}">${R.soloBanco.length}</b><small>${money(netBan)} · falta registrarlos</small></div><div class="tile"><span>Solo en el sistema</span><b style="color:${R.soloSis.length ? 'var(--warn)' : 'var(--good)'}">${R.soloSis.length}</b><small>${money(netSis)} · en tránsito o pendientes</small></div></div>
+      <div class="card" style="display:flex;flex-direction:column;gap:10px;min-width:0"><h2>Cuadre del mes</h2><div class="bar"><label class="muted small" for="conc_saldo">Saldo final según el banco al ${fmtDate(fin)}</label><input type="number" step="0.01" id="conc_saldo" data-hold="1" value="${sb == null ? '' : sb}" style="width:150px;text-align:right" aria-label="Saldo final del banco"><button class="btn" data-act="concSaldo">Guardar saldo</button></div>
+      <table style="min-width:0"><tbody>${anRow('Saldo del banco', sb == null ? 0 : sb)}${anRow('Más/menos: movimientos solo en el sistema', netSis)}${anRow('Saldo del banco ajustado', adjB == null ? 0 : adjB, 1)}${anRow('Saldo en libros (Bancos 1101)', libros)}${anRow('Más/menos: movimientos solo en el banco', netBan)}${anRow('Saldo en libros ajustado', adjL, 1)}${anRow('Diferencia', dif == null ? 0 : dif, 1)}</tbody></table>${sb == null ? badge('Escribe el saldo final del banco para cuadrar', 'warn') : okc ? badge('Conciliado: el banco y los libros coinciden', 'good') : badge('No cuadra: revisa los movimientos de abajo', 'bad')}</div>
+      <h2>Solo en el banco</h2><p class="muted small" style="margin:-6px 0 0">Comisiones, intereses o depósitos que todavía no están en el sistema. Regístralos con un asiento.</p>${t1(R.soloBanco.map((b, i) => `<tr><td>${fmtDate(b.fecha)}</td><td>${esc(b.desc)}</td><td class="n" style="color:${b.monto < 0 ? 'var(--bad)' : 'var(--good)'}">${money(b.monto)}</td><td class="actions"><button class="btn sm" data-act="concAsiento" data-i="${i}">Registrar asiento</button></td></tr>`), 'Todo lo del banco está en el sistema.')}
+      <h2>Solo en el sistema</h2><p class="muted small" style="margin:-6px 0 0">Registrado aquí pero aún no aparece en el banco: depósitos en tránsito o pagos que no han salido.</p>${t1(R.soloSis.map(s => `<tr><td>${fmtDate(s.fecha)}</td><td>${esc(s.concepto)}<div class="muted small">${esc(s.ref)}</div></td><td class="n" style="color:${s.monto < 0 ? 'var(--bad)' : 'var(--good)'}">${money(s.monto)}</td><td></td></tr>`), 'Todo lo del sistema aparece en el banco.')}
+      <h2>Conciliados</h2>${t1(R.ok.map(([b, s]) => `<tr><td>${fmtDate(b.fecha)}</td><td>${esc(b.desc)}<div class="muted small">${esc(s.ref)} · ${esc(s.concepto)}</div></td><td class="n">${money(b.monto)}</td><td>${badge('Coincide', 'good')}</td></tr>`), 'Ningún movimiento coincide todavía.')}${csvBtn}<p class="muted small" style="margin:0">Extracto: ${esc(doc.archivo || '')} · cargado por ${esc(doc.usuario || '')}.</p>`;
+    }
+  } else {
+    const hoyM = t.slice(0, 7), ms = []; let mm = hoyM; for (let i = 0; i < 14; i++) { ms.push(mm); mm = mesPrev(mm); }
+    const cierr = Object.fromEntries(cierres().map(x => [x.mes, x]));
+    S.csv = [['Mes', 'Estado', 'Cerrado por', 'Ventas netas', 'Utilidad neta', 'ITBMS a pagar'], ...cierres().sort((a, b) => a.mes.localeCompare(b.mes)).map(x => [mesLbl(x.mes), 'Cerrado', x.usuario, x.ventas, x.utilidad, x.itbms])]; S.csvName = 'cierres-de-mes';
+    const rows = ms.map(m => { const c = cierr[m], p = c || plMes(J, mesIni(m), mesFin(m)), finMes = mesFin(m) < t, itb = c ? c.itbms : resumen(mesIni(m), mesFin(m)).itbmsPagar;
+      return `<tr><td>${mesLbl(m)}</td><td>${c ? badge('Cerrado', 'good') : badge(finMes ? 'Abierto' : 'En curso', finMes ? 'warn' : '')}</td><td class="n">${money(c ? c.ventas : p.vn)}</td><td class="n">${money(c ? c.utilidad : p.un)}</td><td class="n">${money(itb)}</td><td class="actions">${c ? (isAdmin() ? `<button class="btn sm" data-act="cierreAbrir" data-m="${m}">Reabrir</button>` : `<span class="muted small">${esc(c.usuario)}</span>`) : finMes ? `<button class="btn sm pri" data-act="cierreCerrar" data-m="${m}">Cerrar mes</button>` : `<span class="muted small">Se cierra al terminar el mes</span>`}</td></tr>`; });
+    body = `<p class="muted small" style="margin:0">Cuando revisas un mes y todo está bien, lo cierras. Un mes cerrado no permite crear, cambiar ni anular facturas, notas de crédito, compras, facturas recibidas, vales de caja ni asientos con fecha de ese mes. Los cobros y pagos que se hagan después, con fecha de otro mes, siguen funcionando.</p>${csvBtn}${tableHTML([['Mes'], ['Estado'], ['Ventas netas', 'n'], ['Utilidad neta', 'n'], ['ITBMS a pagar', 'n'], ['']], rows, '')}<p class="note small" style="margin:0">Antes de cerrar un mes: concilia el banco, registra los gastos pendientes y descarga un respaldo. Solo el administrador puede reabrir un mes.</p>`;
+  }
+  return `${head('Análisis financiero', 'Resultados, flujo de caja, impuestos y control mensual calculados con tus documentos')}${tabsHTML('analisis', anTab)}${ctl}${body}`;
+};
+
 const RECCAT = ['6201', '6103', '6104', '6102', '6105', '6106', '6101'];
 const slug = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 30);
 function recModal(id) {
@@ -1194,7 +1408,7 @@ function recModal(id) {
   <label class="f wide"><span>Foto de la factura${x.foto || x.fotoId || x.fotoUrl ? ' (ya tiene una; elige otra solo para reemplazarla)' : ''}</span><input type="file" name="foto" id="f_foto" accept="image/*"></label></div><p class="note small" style="margin:0">Desde el celular puedes tomar la foto en el momento. Se reduce de tamaño y se guarda en la carpeta de facturas recibidas de Drive.</p>`, {
     wide: true, onSave: async d => {
       const total = r2(num(d.total)), itb = r2(num(d.itbms)); if (!(total > 0)) throw new Error('Escribe el total de la factura.'); if (itb < 0 || itb > total) throw new Error('El ITBMS no puede ser mayor que el total.');
-      const nid = id || uid(); let numero = x.numero; if (!numero) numero = 'FR-' + pad(await Store.nextNum('FR'), 4);
+      cierreOk(d.fecha); const nid = id || uid(); let numero = x.numero; if (!numero) numero = 'FR-' + pad(await Store.nextNum('FR'), 4);
       const o = Object.assign({}, x, { numero, fecha: d.fecha, anombre: d.anombre.trim() || c.empresa, nFactura: d.nFactura.trim(), proveedor: d.proveedor.trim(), ruc: d.ruc.trim(), descripcion: d.descripcion.trim(), categoria: d.categoria, estadoPago: d.estadoPago, subtotal: r2(total - itb), itbms: itb, total, ts: x.ts || Date.now(), usuario: x.usuario || S.user.usuario });
       if (d.estadoPago === 'pendiente') o.fechaPago = ''; else if (x.estadoPago === 'pendiente' && !o.fechaPago) o.fechaPago = today();
       const f = d.foto; if (f && f.size) {
@@ -1289,15 +1503,15 @@ function rentaModal() {
   const per = perDef(), secs = rentaSecs(per.d, per.h);
   openModal('Informe para la declaración de renta', `<div class="dbar noprint"><button type="button" class="btn pri" data-act="rentaX" data-w="pdf">Descargar PDF</button>${inArtifact ? '' : '<button type="button" class="btn" data-act="print">Imprimir</button>'}</div>${rentaHTML(secs, per.d, per.h)}`, { wide: true, noFooter: true, noFocus: true });
 }
-function asientoModal() {
+function asientoModal(pre) {
   const opts = [['', '— cuenta —'], ...Object.keys(ACC).map(c => [c, accName(c)])];
   const rows = [0, 1, 2, 3, 4, 5].map(i => `<tr><td><select name="c_${i}" id="as_c_${i}" aria-label="Cuenta">${opts.map(([v, t]) => `<option value="${v}">${esc(t)}</option>`).join('')}</select></td><td style="width:120px"><input type="number" step="0.01" min="0" name="d_${i}" id="as_d_${i}" aria-label="Debe"></td><td style="width:120px"><input type="number" step="0.01" min="0" name="h_${i}" id="as_h_${i}" aria-label="Haber"></td></tr>`).join('');
-  openModal('Asiento manual', `<div class="grid">${F('Fecha', 'fecha', today(), { type: 'date', req: 1 })}${F('Concepto', 'concepto', '', { req: 1 })}</div><div class="tw"><table style="min-width:520px"><thead><tr><th>Cuenta</th><th class="n">Debe</th><th class="n">Haber</th></tr></thead><tbody>${rows}</tbody></table></div><p class="note small" style="margin:0">Cada asiento debe cuadrar: la suma del debe igual a la suma del haber.</p>`, {
-    wide: true, onSave: async d => {
+  openModal('Asiento manual', `<div class="grid">${F('Fecha', 'fecha', (pre && pre.fecha) || today(), { type: 'date', req: 1 })}${F('Concepto', 'concepto', (pre && pre.concepto) || '', { req: 1 })}</div><div class="tw"><table style="min-width:520px"><thead><tr><th>Cuenta</th><th class="n">Debe</th><th class="n">Haber</th></tr></thead><tbody>${rows}</tbody></table></div><p class="note small" style="margin:0">Cada asiento debe cuadrar: la suma del debe igual a la suma del haber.</p>`, {
+    wide: true, onOpen: pre ? (() => (pre.lines || []).forEach((l, i) => { $('#as_c_' + i).value = l[0]; if (l[1]) $('#as_d_' + i).value = l[1]; if (l[2]) $('#as_h_' + i).value = l[2]; })) : undefined, onSave: async d => {
       const L = []; for (let i = 0; i < 6; i++) { if (!d['c_' + i]) continue; const D = r2(num(d['d_' + i])), H = r2(num(d['h_' + i])); if (D && H) throw new Error('Cada línea lleva debe o haber, no los dos.'); if (!D && !H) continue; L.push({ c: d['c_' + i], d: D, h: H }); }
       if (L.length < 2) throw new Error('Un asiento necesita al menos dos líneas con monto.');
       const td = r2(L.reduce((s, l) => s + l.d, 0)), th = r2(L.reduce((s, l) => s + l.h, 0)); if (Math.abs(td - th) > 0.004) throw new Error(`No cuadra: debe ${money(td)} y haber ${money(th)}.`);
-      const n = await Store.nextNum('ASI'); await Store.put('asientos', uid(), { numero: 'AS-' + pad(n, 4), fecha: d.fecha, ts: Date.now(), concepto: d.concepto.trim(), lineas: L, usuario: S.user.usuario }); toast('Asiento registrado');
+      cierreOk(d.fecha); const n = await Store.nextNum('ASI'); await Store.put('asientos', uid(), { numero: 'AS-' + pad(n, 4), fecha: d.fecha, ts: Date.now(), concepto: d.concepto.trim(), lineas: L, usuario: S.user.usuario }); toast('Asiento registrado');
     }
   });
 }
@@ -1376,14 +1590,14 @@ async function importAll() {
   const f = $('#impf') && $('#impf').files[0]; if (!f) return toast('Elige primero un archivo de respaldo.', 'bad');
   let o; try { o = JSON.parse(await f.text()); } catch (e) { return toast('El archivo no es un respaldo válido.', 'bad'); }
   if (!o || o.app !== 'prixma' || !o.data) return toast('Ese archivo no es un respaldo de este sistema.', 'bad');
-  let n = 0; try { for (const c of COLS) for (const [id, v] of Object.entries(o.data[c] || {})) { await Store.put(c, id, v); n++; } toast(`Importados ${n} registros.`); } catch (e) { toast('La importación se detuvo: ' + (e.message || e), 'bad'); }
+  let n = 0; S.noGuard = true; try { for (const c of COLS) for (const [id, v] of Object.entries(o.data[c] || {})) { await Store.put(c, id, v); n++; } toast(`Importados ${n} registros.`); } catch (e) { toast('La importación se detuvo: ' + (e.message || e), 'bad'); } finally { S.noGuard = false; }
 }
 async function recalc() { const sum = {}; vals('kardex').forEach(k => { sum[k.pid] = r3((sum[k.pid] || 0) + k.cant); }); let ch = 0; for (const p of vals('productos')) { if (p.tipo === 'servicio') continue; const s = sum[p.id] || 0; if (s !== (p.stock || 0)) { const o = cl(Store.col('productos')[p.id]); o.stock = s; await Store.put('productos', p.id, o); ch++; } } toast(ch ? `Se corrigieron ${ch} existencias.` : 'Todas las existencias cuadran con el kardex.'); }
 
 /* ============ acciones ============ */
 const A = {
-  go: t => { S.view = t.dataset.v; if (t.dataset.v === 'cotizaciones' && t.dataset.tab) S.tab.cotizaciones = t.dataset.tab; S.editor = null; S.stale = false; render(); window.scrollTo(0, 0); },
-  tab: t => { S.tab[t.dataset.v] = t.dataset.k; render(); },
+  go: t => { S.view = t.dataset.v; if (t.dataset.tab) S.tab[t.dataset.v] = t.dataset.tab; S.holdRender = false; S.editor = null; S.stale = false; render(); window.scrollTo(0, 0); },
+  tab: t => { S.tab[t.dataset.v] = t.dataset.k; S.holdRender = false; render(); },
   mclose: () => closeModal(),
   logout: () => logout(),
   myPw: () => openModal('Cambiar mi contraseña', `${F('Contraseña actual', 'cur', '', { type: 'password', req: 1, attr: 'autocomplete="current-password"' })}${F('Contraseña nueva', 'nw', '', { type: 'password', req: 1, attr: 'autocomplete="new-password"' })}`, { onSave: async d => { const u = Store.col('users')[S.user.id]; if ((await hashPw(d.cur, u.salt)) !== u.hash) throw new Error('La contraseña actual no es correcta.'); if (d.nw.length < 6) throw new Error('Mínimo 6 caracteres.'); const o = cl(u); o.salt = uid() + uid(); o.hash = await hashPw(d.nw, o.salt); await Store.put('users', S.user.id, o); toast('Contraseña actualizada'); } }),
@@ -1436,6 +1650,25 @@ const A = {
   delAsiento: t => { const a = Store.col('asientos')[t.dataset.id]; openModal(`Eliminar ${a.numero}`, `<p style="margin:0">${esc(a.concepto)}. El asiento desaparece de los libros.</p>`, { saveText: 'Eliminar', onSave: async () => { await Store.del('asientos', t.dataset.id); toast('Asiento eliminado'); } }); },
   mailDoc: t => mailModal(t.dataset.kind, t.dataset.id), driveDoc: async t => { await archiveDoc(t.dataset.kind, t.dataset.id); }, invDrive: () => saveInventoryDrive()
 };
+Object.assign(A, {
+  presGuardar: async () => { const items = {}; document.querySelectorAll('[data-pres]').forEach(i => { const v = r2(num(i.value)); if (v > 0) items[i.dataset.pres] = v; }); await Store.put('settings', 'presupuesto', { items, ts: Date.now(), usuario: S.user.usuario }); S.holdRender = false; toast('Presupuesto guardado'); render(); },
+  concSaldo: async () => { const m = anMes(), doc = Store.col('settings')['conc_' + m]; if (!doc) return; const v = $('#conc_saldo').value; await Store.put('settings', 'conc_' + m, Object.assign({}, doc, { saldoBanco: v === '' ? '' : r2(num(v)) })); S.holdRender = false; toast('Saldo guardado'); render(); },
+  concBorrar: () => { const m = anMes(); openModal('Quitar extracto', `<p style="margin:0">Se borra el extracto cargado de ${mesLbl(m)}. Los movimientos del sistema no cambian.</p>`, { saveText: 'Quitar extracto', onSave: async () => { await Store.del('settings', 'conc_' + m); toast('Extracto quitado'); } }); },
+  concAsiento: t => {
+    const b = ((S.conc || {}).soloBanco || [])[+t.dataset.i]; if (!b) return; const a = Math.abs(b.monto);
+    asientoModal({ fecha: b.fecha, concepto: 'Conciliación: ' + (b.desc || 'movimiento del banco'), lines: b.monto < 0 ? [['6105', a, 0], ['1101', 0, a]] : [['1101', a, 0], ['', 0, a]] });
+  },
+  cierreCerrar: t => {
+    const m = t.dataset.m; if (mesCerrado(m)) return; const J = journal(), p = plMes(J, mesIni(m), mesFin(m)), R = resumen(mesIni(m), mesFin(m));
+    openModal(`Cerrar ${mesLbl(m)}`, `<p style="margin:0">Ventas netas <b>${money(p.vn)}</b> · Utilidad neta <b>${money(p.un)}</b> · ITBMS ${R.itbmsPagar >= 0 ? 'a pagar' : 'a favor'} <b>${money(Math.abs(R.itbmsPagar))}</b>.</p><p class="note small" style="margin:10px 0 0">Después de cerrar, no se podrán crear, cambiar ni anular documentos con fecha de ${mesLbl(m)}. Solo el administrador puede reabrirlo.</p>`, {
+      saveText: 'Cerrar mes', onSave: async () => { const lista = cierres().concat([{ mes: m, ts: Date.now(), usuario: S.user.usuario, ventas: p.vn, utilidad: p.un, itbms: R.itbmsPagar }]); await Store.put('settings', 'cierres', { lista }); toast(`${mesLbl(m)} cerrado`); }
+    });
+  },
+  cierreAbrir: t => {
+    if (!isAdmin()) return toast('Solo el administrador puede reabrir un mes.', 'bad'); const m = t.dataset.m;
+    openModal(`Reabrir ${mesLbl(m)}`, `<p style="margin:0">Se permitirá otra vez crear y cambiar documentos con fecha de ${mesLbl(m)}. Acuérdate de cerrarlo de nuevo al terminar.</p>`, { saveText: 'Reabrir mes', onSave: async () => { await Store.put('settings', 'cierres', { lista: cierres().filter(x => x.mes !== m) }); toast(`${mesLbl(m)} reabierto`); } });
+  }
+});
 function cotAFactura(id) { const q = Store.col('cotizaciones')[id]; if (!q) return; if (q.estado === 'facturada') return toast('Esta cotización ya fue facturada.', 'bad'); closeModalSilent(); S.editor = { kind: 'factura', doc: newDoc('factura', { ...descBase(num(q.descPct)), clienteId: q.clienteId, lineas: cl(q.lineas), notas: q.notas, atencion: q.atencion || '', descripcion: q.descripcion || '', cotizacionId: id }) }; S.view = 'facturas'; S.stale = false; render(); window.scrollTo(0, 0); }
 function closeModalSilent() { $('#modal-root').innerHTML = ''; S.modal = null; }
 document.addEventListener('click', async e => {
@@ -1447,6 +1680,10 @@ document.addEventListener('click', async e => {
 });
 function onField(e) {
   const t = e.target;
+  if (t.dataset && t.dataset.hold) { S.holdRender = true; return; }
+  if (t.id === 'concFile' && e.type === 'change') { const f = t.files && t.files[0]; t.value = ''; concCargar(f).catch(er => toast(er.message || 'No se pudo cargar el extracto', 'bad')); return; }
+  if (t.dataset && t.dataset.chg === 'anMes' && e.type === 'change') { if (/^\d{4}-\d{2}$/.test(t.value)) { S.anMes = t.value; S.holdRender = false; render(); } return; }
+  if (t.dataset && t.dataset.chg === 'anAnio' && e.type === 'change') { S.anAnio = t.value; S.holdRender = false; render(); return; }
   if (t.dataset && t.dataset.k && S.editor) return edSet(t, e);
   if (t.id === 'q') { S.q[S.view + ':' + curTab(S.view, '')] = t.value; const l = $('#list'); if (l && LISTS[S.view]) l.innerHTML = LISTS[S.view](); return; }
   if (t.id === 'facEst') { S.q.facEst = t.value; const l = $('#list'); if (l) l.innerHTML = LISTS.facturas(); return; }
