@@ -6,24 +6,15 @@
 <style>
 /* Layout: barra lateral oscura tipo panel + área de trabajo clara; en móvil la barra pasa arriba y se desliza. */
 :root{
-  --bg:#f3f4f8; --surface:#ffffff; --ink:#171a26; --muted:#5f677c; --line:#e0e3ec;
-  --accent:#5a33d6; --accent-ink:#ffffff; --accent-soft:#ece8fb;
-  --good:#11765a; --good-soft:#dcf2ea; --warn:#8f5700; --warn-soft:#fcefd2; --bad:#b0251d; --bad-soft:#fbe2df;
-  --side:#161928; --side-ink:#d5d9ec; --side-mute:#8b92b0; --side-on:#262b45;
+  --bg:#000000; --surface:#0f0f13; --ink:#eceef8; --muted:#9a9fb2; --line:#26262f;
+  --accent:#9d85ff; --accent-ink:#13101f; --accent-soft:#241d4a;
+  --good:#4fd1a5; --good-soft:#0f2e26; --warn:#f0b64a; --warn-soft:#33270c; --bad:#ff8a80; --bad-soft:#341716;
+  --side:#07070a; --side-ink:#d5d9ec; --side-mute:#7f87a6; --side-on:#1b1b26;
   --p1:#ff4f8b; --p2:#ffb02e; --p3:#34d3a0; --p4:#4aa8ff;
-  --shadow:0 10px 30px rgba(20,22,40,.18);
+  --shadow:0 10px 30px rgba(0,0,0,.7);
   --f-head:"Space Grotesk",system-ui,sans-serif; --f-body:"Inter",system-ui,-apple-system,"Segoe UI",sans-serif;
+  color-scheme:dark;
 }
-@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]){
-  --bg:#10121b; --surface:#191c2a; --ink:#eceef8; --muted:#9aa2bb; --line:#2a2f45;
-  --accent:#9d85ff; --accent-ink:#13101f; --accent-soft:#2a2352;
-  --good:#4fd1a5; --good-soft:#12362d; --warn:#f0b64a; --warn-soft:#3b2d0e; --bad:#ff8a80; --bad-soft:#3d1b19;
-  --side:#0b0d15; --side-ink:#d5d9ec; --side-mute:#7f87a6; --side-on:#1d2135; --shadow:0 10px 30px rgba(0,0,0,.5); color-scheme:dark; } }
-:root[data-theme="dark"]{
-  --bg:#10121b; --surface:#191c2a; --ink:#eceef8; --muted:#9aa2bb; --line:#2a2f45;
-  --accent:#9d85ff; --accent-ink:#13101f; --accent-soft:#2a2352;
-  --good:#4fd1a5; --good-soft:#12362d; --warn:#f0b64a; --warn-soft:#3b2d0e; --bad:#ff8a80; --bad-soft:#3d1b19;
-  --side:#0b0d15; --side-ink:#d5d9ec; --side-mute:#7f87a6; --side-on:#1d2135; --shadow:0 10px 30px rgba(0,0,0,.5); color-scheme:dark; }
 *{box-sizing:border-box}
 body{background:var(--bg);color:var(--ink);font-family:var(--f-body);font-size:14px;line-height:1.45;margin:0;
   padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:16px}
