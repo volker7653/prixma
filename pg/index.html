@@ -933,11 +933,11 @@ const cotEtapa = c => (c.estado === 'orden' || c.estado === 'proceso' || c.estad
 const addDaysISO = (iso, n) => { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 const cotVencida = c => c.estado === 'pendiente' && today() > addDaysISO(c.fecha, 15);
 /* ---- Eliminar facturas (administrador) y reutilizar su número ---- */
-async function facTomar(k, usado) {
+async function facTomar(k, usado, col) {
   for (let i = 0; i < 20; i++) {
     const cur = (Store.col('counters')[k] || {}).libres || []; if (!cur.length) return null; const n = cur[0];
     await Store.put('counters', k, { libres: cur.slice(1) });
-    if (!vals('facturas').some(x => usado(Object.assign({ n }, x)))) return n;
+    if (!vals(col || 'facturas').some(x => usado(Object.assign({ n }, x)))) return n;
   }
   return null;
 }
@@ -968,6 +968,35 @@ function facEliminarModal(id) {
     }
   });
 }
+async function ncLiberar(n) {
+  const m = String(n.numero || '').match(/(\d+)$/);
+  if (m) { const k = 'NC_libres', cur = (Store.col('counters')[k] || {}).libres || [], v = parseInt(m[1], 10); if (!cur.includes(v)) await Store.put('counters', k, { libres: [...cur, v].sort((a, b) => a - b) }); }
+  if (n.clienteId && n.nCliente) { const k = 'cli_' + n.clienteId + '_NC_libres', cur = (Store.col('counters')[k] || {}).libres || []; if (!cur.includes(n.nCliente)) await Store.put('counters', k, { libres: [...cur, n.nCliente].sort((a, b) => a - b) }); }
+}
+function ncEliminarModal(id) {
+  if (!isAdmin()) return toast('Solo el administrador puede eliminar notas de crédito.', 'bad');
+  const n = Store.col('notas')[id]; if (!n) return;
+  try { cierreOk(n.fecha); } catch (e) { return toast(e.message, 'bad'); }
+  const rei = (n.lineas || []).filter(l => l.reintegra && l.pid).length;
+  openModal(`Eliminar ${n.numero}`, `<p style="margin:0"><b>${esc(n.numero)}</b> sobre ${esc(n.facturaNumero)} · ${esc(n.cli.nombre)} · ${money(n.total)}.</p><p class="note small" style="margin:10px 0 0">Se elimina para siempre. La factura ${esc(n.facturaNumero)} vuelve a tener ese monto por cobrar y a contar como venta${rei ? '. Lo que se había reintegrado al inventario se descuenta otra vez' : ''}. El número ${esc(n.numero)}${n.nCliente ? ' (y el n.º ' + n.nCliente + ' del cliente)' : ''} queda libre para la próxima nota. El PDF que ya esté en Drive no se borra.</p>`, {
+    saveText: 'Eliminar nota de crédito', onSave: async () => {
+      const o = cl(n); cierreOk(o.fecha);
+      await Store.del('notas', id);
+      const fallas = [], paso = async fn => { try { await fn(); } catch (e) { fallas.push(e.message || String(e)); } };
+      const f0 = Store.col('facturas')[o.facturaId];
+      if (f0) await paso(async () => { const fo = cl(f0); fo.devuelto = fo.devuelto || {}; (o.lineas || []).forEach(l => { if (l.idx != null) fo.devuelto[l.idx] = Math.max(0, r3((fo.devuelto[l.idx] || 0) - l.cant)); }); await Store.put('facturas', o.facturaId, fo); });
+      for (const l of o.lineas || []) if (l.reintegra && l.pid) await paso(() => moveStock(l.pid, -l.cant, 'venta', o.numero, 'Nota de crédito eliminada'));
+      await paso(() => ncLiberar(o));
+      await paso(async () => { const prev = (Store.col('settings').ncEliminadas || {}).lista || []; await Store.put('settings', 'ncEliminadas', { lista: [{ numero: o.numero, nCliente: o.nCliente || '', factura: o.facturaNumero, cliente: o.cli.nombre, fecha: o.fecha, total: o.total, ts: Date.now(), usuario: S.user.usuario }, ...prev].slice(0, 300) }); });
+      if (S.dbg) S.dbg.fallas = fallas;
+      toast(fallas.length ? `Nota eliminada, pero algo no se pudo ajustar: ${fallas[0]}` : `Nota de crédito ${o.numero} eliminada. Su número quedó libre.`, fallas.length ? 'bad' : undefined);
+    }
+  });
+}
+function ncEliminadasModal() {
+  const L = (Store.col('settings').ncEliminadas || {}).lista || [];
+  openModal('Notas de crédito eliminadas', L.length ? tableHTML([['Número'], ['Factura'], ['Fecha'], ['Cliente'], ['Total', 'n'], ['Eliminada'], ['Por']], L.map(x => `<tr><td>${esc(x.numero)}</td><td>${esc(x.factura)}</td><td>${fmtDate(x.fecha)}</td><td>${esc(x.cliente)}</td><td class="n">${money(x.total)}</td><td>${new Date(x.ts - 5 * 3600e3).toISOString().slice(0, 16).replace('T', ' ')}</td><td>${esc(x.usuario)}</td></tr>`), '') : '<p style="margin:0">Todavía no se ha eliminado ninguna nota de crédito.</p>', { wide: true, noFooter: true });
+}
 function facEliminadasModal() {
   const L = (Store.col('settings').facEliminadas || {}).lista || [];
   openModal('Facturas eliminadas', L.length ? tableHTML([['Número'], ['Fecha'], ['Cliente'], ['Total', 'n'], ['Eliminada'], ['Por']], L.map(x => `<tr><td>${esc(x.numero)}</td><td>${fmtDate(x.fecha)}</td><td>${esc(x.cliente)}</td><td class="n">${money(x.total)}</td><td>${new Date(x.ts - 5 * 3600e3).toISOString().slice(0, 16).replace('T', ' ')}</td><td>${esc(x.usuario)}</td></tr>`), '') : '<p style="margin:0">Todavía no se ha eliminado ninguna factura.</p>', { wide: true, noFooter: true });
@@ -991,9 +1020,9 @@ LISTS.notas = () => { const q = Q();
   const arr = vals('notas').filter(n => (!q || qnorm([n.numero, n.facturaNumero, n.cli.nombre].join(' ')).includes(q)) && inRng('notas', n)).sort((a, b) => b.ts - a.ts);
   S.csv = [['Fecha', 'Número', 'Factura', 'Cliente', 'Motivo', 'Subtotal', 'ITBMS', 'Total'], ...arr.map(n => [n.fecha, n.numero, n.facturaNumero, n.cli.nombre, n.motivo, n.subtotal, n.itbms, n.total])]; S.csvName = 'consulta-notas-de-credito';
   const rows = arr.map(n => { const re = n.lineas.filter(l => l.reintegra).length;
-    return `<tr><td><a href="#" data-act="view" data-kind="nota" data-id="${n.id}"><b>${esc(n.numero)}</b></a>${n.nCliente ? `<div class="muted small">n.º ${n.nCliente} del cliente</div>` : ''}</td><td>${fmtDate(n.fecha)}</td><td>${esc(n.facturaNumero)}</td><td>${esc(n.cli.nombre)}</td><td>${esc(n.motivo)}</td><td>${re ? badge(re === n.lineas.length ? 'Reintegrado' : 'Parcial', 'good') : badge('No', '')}</td><td class="n">-${money(n.total)}</td><td class="acts"><button class="btn sm" data-act="view" data-kind="nota" data-id="${n.id}">Ver / PDF</button></td></tr>`; });
+    return `<tr><td><a href="#" data-act="view" data-kind="nota" data-id="${n.id}"><b>${esc(n.numero)}</b></a>${n.nCliente ? `<div class="muted small">n.º ${n.nCliente} del cliente</div>` : ''}</td><td>${fmtDate(n.fecha)}</td><td>${esc(n.facturaNumero)}</td><td>${esc(n.cli.nombre)}</td><td>${esc(n.motivo)}</td><td>${re ? badge(re === n.lineas.length ? 'Reintegrado' : 'Parcial', 'good') : badge('No', '')}</td><td class="n">-${money(n.total)}</td><td class="acts"><button class="btn sm" data-act="view" data-kind="nota" data-id="${n.id}">Ver / PDF</button>${isAdmin() ? `<button class="btn sm" data-act="delNc" data-id="${n.id}">Eliminar</button>` : ''}</td></tr>`; });
   return sumTiles('Notas en la consulta', arr) + tableHTML([['Número'], ['Fecha'], ['Factura'], ['Cliente'], ['Motivo'], ['Al inventario'], ['Total', 'n'], ['']], rows, 'No hay notas de crédito con ese filtro.'); };
-VIEWS.notas = () => `${head('Notas de crédito', 'Devoluciones de mercancía, correcciones y ajustes sobre facturas emitidas', `<button class="btn" data-act="csv">Descargar consulta (CSV)</button><button class="btn pri" data-act="pickNc">Nueva nota de crédito</button>`)}${rngBar('notas')}${searchBar('Buscar por número, factura o cliente')}<div id="list">${LISTS.notas()}</div>`;
+VIEWS.notas = () => `${head('Notas de crédito', 'Devoluciones de mercancía, correcciones y ajustes sobre facturas emitidas', `<button class="btn" data-act="csv">Descargar consulta (CSV)</button>${isAdmin() ? `<button class="btn" data-act="ncEliminadas">Notas eliminadas</button>` : ''}<button class="btn pri" data-act="pickNc">Nueva nota de crédito</button>`)}${rngBar('notas')}${searchBar('Buscar por número, factura o cliente')}<div id="list">${LISTS.notas()}</div>`;
 function pickNc() {
   const fs = vals('facturas').filter(f => facEstado(f) !== 'total').sort((a, b) => b.ts - a.ts);
   if (!fs.length) return toast('No hay facturas disponibles para afectar.', 'bad');
@@ -1009,7 +1038,7 @@ function ncModal(fid) {
     wide: true, saveText: 'Emitir nota de crédito', onSave: async d => {
       const L = []; f.lineas.forEach((l, i) => { const q = num(d['cant_' + i]); if (q > 0) { const rem = r3(l.cant - (dev[i] || 0)); if (q > rem + 1e-9) throw new Error(`No puedes devolver más de ${rem} de "${l.desc}".`); L.push(Object.assign({}, l, { idx: i, cant: q, reintegra: !!d['rei_' + i] })); } });
       if (!L.length) throw new Error('Indica la cantidad a devolver en al menos una línea.');
-      const c = cfg(), t = calc(L, null, num(f.descPct)); const abF = abonado(f), ncPrev = ncTotal(f); const devolver = (f.abonos || []).length ? r2(Math.min(t.total, Math.max(0, abF - (f.total - ncPrev - t.total)))) : 0; const n = await Store.nextNum('NC'); const numero = c.pNc + pad(n); const nCli = f.clienteId ? await Store.nextNum('cli_' + f.clienteId + '_NC') : null; const id = uid();
+      const c = cfg(), t = calc(L, null, num(f.descPct)); const abF = abonado(f), ncPrev = ncTotal(f); const devolver = (f.abonos || []).length ? r2(Math.min(t.total, Math.max(0, abF - (f.total - ncPrev - t.total)))) : 0; const n = (await facTomar('NC_libres', x => x.numero === c.pNc + pad(x.n), 'notas')) || await Store.nextNum('NC'); const numero = c.pNc + pad(n); const nCli = f.clienteId ? ((await facTomar('cli_' + f.clienteId + '_NC_libres', x => x.clienteId === f.clienteId && x.nCliente === x.n, 'notas')) || await Store.nextNum('cli_' + f.clienteId + '_NC')) : null; const id = uid();
       await Store.put('notas', id, { numero, nCliente: nCli, facturaId: fid, facturaNumero: f.numero, clienteId: f.clienteId, cli: f.cli, fecha: today(), ts: Date.now(), lineas: L, subtotal: t.subtotal, itbms: t.itbms, total: t.total, motivo: d.motivo, detalle: d.detalle || '', notas: '', devolver, descPct: num(f.descPct), descuento: t.descuento, modoPrecio: 'mas', usuario: S.user.usuario });
       const fo = cl(Store.col('facturas')[fid]); fo.devuelto = fo.devuelto || {}; L.forEach(l => { fo.devuelto[l.idx] = r3((fo.devuelto[l.idx] || 0) + l.cant); }); await Store.put('facturas', fid, fo);
       for (const l of L) if (l.reintegra && l.pid) await moveStock(l.pid, l.cant, 'devolucion_venta', numero, 'Factura ' + f.numero);
@@ -1707,7 +1736,7 @@ const A = {
   mailDoc: t => mailModal(t.dataset.kind, t.dataset.id), driveDoc: async t => { await archiveDoc(t.dataset.kind, t.dataset.id); }, invDrive: () => saveInventoryDrive()
 };
 Object.assign(A, {
-  delFac: t => facEliminarModal(t.dataset.id), facEliminadas: () => facEliminadasModal(),
+  delFac: t => facEliminarModal(t.dataset.id), delNc: t => ncEliminarModal(t.dataset.id), ncEliminadas: () => ncEliminadasModal(), facEliminadas: () => facEliminadasModal(),
   presGuardar: async () => { const items = {}; document.querySelectorAll('[data-pres]').forEach(i => { const v = r2(num(i.value)); if (v > 0) items[i.dataset.pres] = v; }); await Store.put('settings', 'presupuesto', { items, ts: Date.now(), usuario: S.user.usuario }); S.holdRender = false; toast('Presupuesto guardado'); render(); },
   concSaldo: async () => { const m = anMes(), doc = Store.col('settings')['conc_' + m]; if (!doc) return; const v = $('#conc_saldo').value; await Store.put('settings', 'conc_' + m, Object.assign({}, doc, { saldoBanco: v === '' ? '' : r2(num(v)) })); S.holdRender = false; toast('Saldo guardado'); render(); },
   concBorrar: () => { const m = anMes(); openModal('Quitar extracto', `<p style="margin:0">Se borra el extracto cargado de ${mesLbl(m)}. Los movimientos del sistema no cambian.</p>`, { saveText: 'Quitar extracto', onSave: async () => { await Store.del('settings', 'conc_' + m); toast('Extracto quitado'); } }); },
@@ -1730,7 +1759,7 @@ function cotAFactura(id) { const q = Store.col('cotizaciones')[id]; if (!q) retu
 function closeModalSilent() { $('#modal-root').innerHTML = ''; S.modal = null; }
 document.addEventListener('click', async e => {
   const t = e.target.closest('[data-act]'); if (!t) return; const fn = A[t.dataset.act]; if (!fn) return;
-  { const G = { cotEstadoSet: 'cotizaciones', cotRenovar: 'cotizaciones', cotEliminar: 'cotizaciones', cotFacturar: 'cotizaciones', markPaid: 'facturas', abono: 'facturas', setEtapa: 'facturas', delFac: 'facturas' }; if (G[t.dataset.act] && t.dataset.id && busyDoc(G[t.dataset.act], t.dataset.id)) return; }
+  { const G = { cotEstadoSet: 'cotizaciones', cotRenovar: 'cotizaciones', cotEliminar: 'cotizaciones', cotFacturar: 'cotizaciones', markPaid: 'facturas', abono: 'facturas', setEtapa: 'facturas', delFac: 'facturas', delNc: 'notas' }; if (G[t.dataset.act] && t.dataset.id && busyDoc(G[t.dataset.act], t.dataset.id)) return; }
   if (S.user && S.user.rol === 'colaborador' && !['go', 'ordSeg', 'cotOrden', 'orden', 'ordenPdf', 'mclose', 'myPw', 'logout', 'tab', 'print'].includes(t.dataset.act)) return toast('Tu usuario solo puede ver órdenes de trabajo.', 'bad');
   if (t.tagName === 'A') e.preventDefault();
   try { await fn(t); } catch (err) { toast(err.message || 'Ocurrió un error', 'bad'); }
