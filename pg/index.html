@@ -406,7 +406,7 @@ function render() {
   if (!can(S.view)) S.view = 'inicio';
   const c = cfg();
   const nav = NAV.map(([g, items]) => { const its = items.filter(([v]) => can(v)); return its.length ? `<h4>${g}</h4>` + its.map(([v, t]) => `<button type="button" data-act="go" data-v="${v}" ${S.view === v ? 'aria-current="page"' : ''}>${t}</button>`).join('') : ''; }).join('');
-  if (S.view === 'inicio') { root.innerHTML = VIEWS.inicio(); S.drawn = 'app'; setTimeout(autoBackup, 1500); return; }
+  if (S.view === 'inicio') { root.innerHTML = VIEWS.inicio(); S.drawn = 'app'; setTimeout(autoBackup, 1500); setTimeout(moverVencidas, 3500); return; }
   root.innerHTML = `<div class="app"><aside class="side"><div style="display:flex;flex-direction:column;gap:8px">${logoImg('logo-side')}<div class="brand" style="padding:0 4px"><div><b>${esc(c.sistema)}</b><small>${esc(c.empresa)}</small></div></div></div>
   <nav class="nav" aria-label="Secciones">${nav}</nav>
   <div class="who"><div><b>${esc(S.user.nombre)}</b>${ROLES[S.user.rol]}</div><div class="row"><button type="button" data-act="myPw">Contraseña</button><button type="button" data-act="logout">Salir</button></div>
@@ -420,7 +420,8 @@ const tabsHTML = (view, list) => { const cur = S.tab[view] || list[0][0]; return
 const curTab = (view, def) => S.tab[view] || def;
 const Q = () => qnorm(S.q[S.view + ':' + curTab(S.view, '')] || '');
 const searchBar = (ph, extra = '') => `<div class="bar"><input type="search" id="q" placeholder="${ph}" value="${esc(S.q[S.view + ':' + curTab(S.view, '')] || '')}" aria-label="Buscar">${extra}</div>`;
-const tableHTML = (cols, rows, empty) => rows.length ? `<div class="tw"><table><thead><tr>${cols.map(c => `<th class="${c[1] || ''}">${c[0]}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>` : `<div class="card empty">${empty}</div>`;
+const PAGE = 100;
+const tableHTML = (cols, rows, empty) => rows.length ? `<div class="tw"><table><thead><tr>${cols.map(c => `<th class="${c[1] || ''}">${c[0]}</th>`).join('')}</tr></thead><tbody>${rows.slice(0, S.lim || PAGE).join('')}</tbody></table></div>${rows.length > (S.lim || PAGE) ? `<div style="text-align:center;padding:10px"><button class="btn" data-act="more">Mostrar más (${rows.length - (S.lim || PAGE)} restantes)</button></div>` : ''}` : `<div class="card empty">${empty}</div>`;
 
 /* ============ cálculos ============ */
 const qty = l => (num(l.cant) > 0 ? num(l.cant) : 1);
@@ -673,6 +674,19 @@ function procModal(id) {
 const FASES = [['diseno', 'Diseño'], ['aprobacion', 'Aprobación'], ['confeccion', 'Confección'], ['listo', 'Listo para entrega y facturación']];
 const faseTxt = k => (FASES.find(f => f[0] === k) || FASES[0])[1];
 const faseBadge = o => { const k = o.fase || 'diseno'; return badge(faseTxt(k), k === 'listo' ? 'good' : 'warn'); };
+function avisoCliModal(id) {
+  const q = Store.col('cotizaciones')[id]; if (!q) return; const cli = q.clienteId && Store.col('clientes')[q.clienteId], c = cfg();
+  const msg = `Estimado(a) ${q.cli.nombre}:\n\nLe informamos que su pedido ${q.numero}${q.descripcion ? ' (' + q.descripcion + ')' : ''} ya está listo para entrega.\n\n${c.direccion ? 'Puede retirarlo en ' + c.direccion + '.\n\n' : ''}${c.pie || 'Gracias por su preferencia.'}\n\n${c.empresa}${c.telefono ? '\nTel. ' + c.telefono : ''}`;
+  openModal(`Avisar al cliente · ${q.numero}`, `<div class="grid">${F('Para', 'to', (cli && cli.email) || '', { req: 1, cls: 'wide' })}${F('Asunto', 'subject', `Su pedido ${q.numero} está listo - ${c.empresa}`, { req: 1, cls: 'wide' })}${F('Mensaje', 'msg', msg, { type: 'textarea', cls: 'wide' })}</div><p class="note small" style="margin:0">Se abre Gmail con el mensaje ya escrito; tú solo lo revisas y le das Enviar.</p>`, {
+    saveText: 'Abrir en Gmail', onSave: async f => {
+      const to = f.to.split(/[,;\s]+/).map(x => x.trim()).filter(Boolean); if (!to.length || to.some(x => !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x))) throw new Error('Revisa el correo del cliente.');
+      const url = 'https://mail.google.com/mail/?view=cm&fs=1&to=' + encodeURIComponent(to.join(',')) + '&su=' + encodeURIComponent(f.subject) + '&body=' + encodeURIComponent(f.msg);
+      let w = null; try { w = window.open(url, '_blank', 'noopener'); } catch (e) { }
+      if (!w) { try { await navigator.clipboard.writeText(f.msg); toast('No se pudo abrir Gmail aquí. El mensaje quedó copiado.', 'bad'); } catch (e) { toast('No se pudo abrir Gmail desde esta pantalla.', 'bad'); } }
+      const o = cl(Store.col('cotizaciones')[id]); o.avisos = (o.avisos || []).concat([{ para: to.join(', '), fecha: today(), por: S.user.usuario }]); await Store.put('cotizaciones', id, o);
+    }
+  });
+}
 function segModal(id) {
   const q = Store.col('cotizaciones')[id]; if (!q) return; const cur = q.fase || 'diseno'; const seg = (q.seguimiento || []).slice().reverse();
   openModal(`Seguimiento · ${q.numero}`, `<div class="muted small">${esc(q.cli.nombre)}${q.entrega ? ' · Entrega ' + fmtDate(q.entrega) : ''}</div>
@@ -705,7 +719,7 @@ const csvCell = v => { const s = String(v ?? ''); return /[",\n;]/.test(s) ? '"'
 const CSVF = { facturas: 'driveFacturas', cotizaciones: 'driveCotizaciones', notas: 'driveNotas', compras: 'driveCompras', caja: 'driveCaja', clientes: 'driveClientes', inventario: 'driveInventario', contabilidad: 'driveContabilidad', analisis: 'driveContabilidad' };
 async function toDriveCopy(fk, name, data, mime) {
   if (!fk || !canUp() || !cfg()[fk] || !cfg().driveAuto || S.noDrive) return;
-  try { await driveUpload(fk, name, toB64(typeof data === 'string' ? new TextEncoder().encode(data) : data), mime); toast('Copia guardada en Drive'); } catch (e) { toast('No se guardó la copia en Drive: ' + mcpErr(e), 'bad'); }
+  try { const r = await driveUpload(fk, name, toB64(typeof data === 'string' ? new TextEncoder().encode(data) : data), mime); toast('Copia guardada en Drive'); return r && r.payload && r.payload.id; } catch (e) { toast('No se guardó la copia en Drive: ' + mcpErr(e), 'bad'); }
 }
 async function saveCSV(name, rows, fk) { const data = '\ufeff' + rows.map(r => r.map(csvCell).join(',')).join('\n'); await saveFile(name, data); await toDriveCopy(fk, name, data, 'text/csv'); }
 function makePDF(kind, d, titulo) {
@@ -829,6 +843,26 @@ LISTS.ordenes = () => {
   const rows = [...a, ...b]  .sort((x, y) => (x.entrega || '9999').localeCompare(y.entrega || '9999') || y.ts - x.ts).map(o => `<tr><td><b>${esc(o.numero)}</b></td><td>${fmtDate(o.fecha)}</td><td>${esc(o.cli.nombre)}${o.desc ? `<div class="muted small">${esc(o.desc)}</div>` : ''}</td><td>${o.entrega ? (o.entrega < today() ? badge('Atrasada ' + fmtDate(o.entrega), 'bad') : fmtDate(o.entrega)) : '—'}</td><td>${o.k === 'cotOrden' ? faseBadge(o) : '—'}</td><td class="acts"><button class="btn sm pri" data-act="${o.k}" data-id="${o.id}">Ver orden de trabajo</button>${o.k === 'cotOrden' ? `<button class="btn sm" data-act="ordSeg" data-id="${o.id}">Estado y detalles</button>` : ''}</td></tr>`);
   return tableHTML([['Número'], ['Fecha'], ['Cliente / trabajo'], ['Entrega'], ['Estado'], ['']], rows, 'No hay órdenes de trabajo pendientes.');
 };
+async function ordRec(kd, id, nm, fid) {
+  if (!fid || kd !== 'cotizacion') return; const q = Store.col('cotizaciones')[id]; if (!q) return;
+  const o = cl(q); o.ordFiles = Object.assign({}, o.ordFiles, { [nm]: { id: fid, folder: ordFolder(kd, q) } }); await Store.put('cotizaciones', id, o);
+}
+async function moverVencidas() {
+  if (S.vencChk || typeof driveMode === 'undefined' || !driveMode || !S.user || S.user.rol === 'colaborador' || !canUp()) return; S.vencChk = true;
+  const dst = cfg().driveOrdVencidas; if (!dst) return; let n = 0;
+  try {
+    for (const c of vals('cotizaciones')) {
+      if (!c.ordFiles || !ordVencida(c)) continue; const o = cl(Store.col('cotizaciones')[c.id]); let ch = false;
+      for (const nm of Object.keys(o.ordFiles)) {
+        const f = o.ordFiles[nm]; if (f.folder === 'driveOrdVencidas') continue; const src = cfg()[f.folder];
+        try { await gfetch(`/drive/v3/files/${f.id}?addParents=${dst}${src && src !== dst ? '&removeParents=' + src : ''}&supportsAllDrives=true&fields=id`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: '{}' }); f.folder = 'driveOrdVencidas'; ch = true; n++; }
+        catch (e) { if (e && e.status === 404) { f.folder = 'driveOrdVencidas'; ch = true; } }
+      }
+      if (ch) await Store.put('cotizaciones', c.id, o);
+    }
+    if (n) toast(`${n} PDF de órdenes vencidas movido(s) a la carpeta de órdenes vencidas en Drive`);
+  } catch (e) { S.vencChk = false; }
+}
 async function autoBackup() {
   if (S.bkDone || !S.user || S.user.rol !== 'admin' || !canUp()) return; S.bkDone = true;
   try {
@@ -1007,9 +1041,9 @@ LISTS.cotizaciones = () => { const q = Q(), est = S.q.cotEst || '', tab = curTab
   S.csv = [['Fecha', 'Número', 'N.º del cliente', 'Cliente', 'Cédula', 'RUC', 'Subtotal', 'ITBMS', 'Total', 'Estado'], ...arr.map(c => [c.fecha, c.numero, c.nCliente || '', c.cli.nombre, c.cli.cedula || '', c.cli.ruc || '', c.subtotal, c.itbms, c.total, c.estado])]; S.csvName = 'consulta-cotizaciones';
   const rows = arr.map(c => `<tr><td><a href="#" data-act="view" data-kind="cotizacion" data-id="${c.id}"><b>${esc(c.numero)}</b></a>${lockBadge('cotizaciones', c.id)}${c.nCliente ? `<div class="muted small">n.º ${c.nCliente} del cliente</div>` : ''}</td><td>${fmtDate(c.fecha)}</td><td>${esc(c.cli.nombre)}</td><td class="n">${money(c.total)}</td>
   <td>${c.estado === 'facturada' ? badge('Facturada ' + (c.facturaNumero || '')) : `<select data-chg="cotEstado" data-id="${c.id}" aria-label="Estado" style="width:auto"><option value="pendiente" ${c.estado === 'pendiente' ? 'selected' : ''}>Pendiente</option><option value="orden" ${cotEtapa(c) === 'orden' ? 'selected' : ''}>Orden de trabajo / proceso</option><option value="rechazada" ${c.estado === 'rechazada' ? 'selected' : ''}>Rechazada</option><option value="facturar">→ Pasar a factura</option></select>${cotEtapa(c) === 'orden' ? '<div style="margin-top:4px">' + faseBadge(c) + '</div>' : ''}`}</td>
-  <td class="acts"><button class="btn sm" data-act="view" data-kind="cotizacion" data-id="${c.id}">Ver / PDF</button><button class="btn sm" data-act="cotOrden" data-id="${c.id}">Orden de trabajo</button><button class="btn sm" data-act="cotProc" data-id="${c.id}">Orden de proceso</button>${c.estado !== 'facturada' ? `<button class="btn sm" data-act="editCot" data-id="${c.id}">Editar</button>${venc ? `<button class="btn sm" data-act="cotRenovar" data-id="${c.id}">Renovar: volver a vigente</button><button class="btn sm pri" data-act="cotEstadoSet" data-v="orden" data-id="${c.id}">Aprobar: pasar a orden</button>` : cotEtapa(c) === 'otra' ? (c.estado === 'pendiente' ? `<button class="btn sm" data-act="cotEstadoSet" data-v="orden" data-id="${c.id}">Aprobar: pasar a orden</button>` : '') : `<button class="btn sm" data-act="ordSeg" data-id="${c.id}">Estado y detalles</button><button class="btn sm pri" data-act="cotFacturar" data-id="${c.id}">Concluida: facturar</button>`}` : ''}${c.estado !== 'facturada' ? `<button class="btn sm bad" data-act="cotEliminar" data-id="${c.id}">Eliminar</button>` : ''}</td></tr>`);
+  <td class="acts"><button class="btn sm" data-act="view" data-kind="cotizacion" data-id="${c.id}">Ver / PDF</button><button class="btn sm" data-act="cotOrden" data-id="${c.id}">Orden de trabajo</button><button class="btn sm" data-act="cotProc" data-id="${c.id}">Orden de proceso</button>${c.estado !== 'facturada' ? `<button class="btn sm" data-act="editCot" data-id="${c.id}">Editar</button>${venc ? `<button class="btn sm" data-act="cotRenovar" data-id="${c.id}">Renovar: volver a vigente</button><button class="btn sm pri" data-act="cotEstadoSet" data-v="orden" data-id="${c.id}">Aprobar: pasar a orden</button>` : cotEtapa(c) === 'otra' ? (c.estado === 'pendiente' ? `<button class="btn sm" data-act="cotEstadoSet" data-v="orden" data-id="${c.id}">Aprobar: pasar a orden</button>` : '') : `<button class="btn sm" data-act="ordSeg" data-id="${c.id}">Estado y detalles</button>${c.fase === 'listo' ? `<button class="btn sm" data-act="avisoCli" data-id="${c.id}">${(c.avisos || []).length ? 'Avisar de nuevo' : 'Avisar al cliente'}</button>` : ''}<button class="btn sm pri" data-act="cotFacturar" data-id="${c.id}">Concluida: facturar</button>`}` : ''}${c.estado !== 'facturada' ? `<button class="btn sm bad" data-act="cotEliminar" data-id="${c.id}">Eliminar</button>` : ''}</td></tr>`);
   const cp = vals('cotizaciones').filter(c => c.estado === 'pendiente' && !cotVencida(c)), co = vals('cotizaciones').filter(c => cotEtapa(c) === 'orden'), cv = vals('cotizaciones').filter(cotVencida);
-  return `<div class="tiles">${tile('cot:pend', 'cotizacion', 'Cotizaciones pendientes', cp, `<span>Cotizaciones pendientes</span><b>${cp.length}</b>`)}${tile('cot:ord', 'cotizacion', 'Órdenes de trabajo', co, `<span>Órdenes de trabajo</span><b>${co.length}</b>`)}${venc ? '' : tile('cot:venc', 'cotizacion', 'Cotizaciones vencidas', cv, `<span>Vencidas (más de 15 días)</span><b>${cv.length}</b>`)}}</div><p class="muted small" style="margin:0">${venc ? 'Cotizaciones pendientes con más de 15 días. Puedes renovarlas (fecha de hoy), verlas o eliminarlas.' : 'Las pendientes con más de 15 días pasan solas a “Vencidas”.'}</p>` + tableHTML([['Número'], ['Fecha'], ['Cliente'], ['Total', 'n'], ['Estado'], ['']], rows, 'No hay cotizaciones con ese filtro.'); };
+  return `<div class="tiles">${tile('cot:pend', 'cotizacion', 'Cotizaciones pendientes', cp, `<span>Cotizaciones pendientes</span><b>${cp.length}</b>`)}${tile('cot:ord', 'cotizacion', 'Órdenes de trabajo', co, `<span>Órdenes de trabajo</span><b>${co.length}</b>`)}${venc ? '' : tile('cot:venc', 'cotizacion', 'Cotizaciones vencidas', cv, `<span>Vencidas (más de 15 días)</span><b>${cv.length}</b>`)}</div><p class="muted small" style="margin:0">${venc ? 'Cotizaciones pendientes con más de 15 días. Puedes renovarlas (fecha de hoy), verlas o eliminarlas.' : 'Las pendientes con más de 15 días pasan solas a “Vencidas”.'}</p>` + tableHTML([['Número'], ['Fecha'], ['Cliente'], ['Total', 'n'], ['Estado'], ['']], rows, 'No hay cotizaciones con ese filtro.'); };
 VIEWS.cotizaciones = () => S.editor && S.editor.kind === 'cotizacion' ? editorHTML() : `${head('Cotizaciones', 'Flujo: cotización → orden (de trabajo sin precios y de proceso con precios) → factura. Puedes editar mientras no esté facturada', `<button class="btn" data-act="csv">Descargar consulta (CSV)</button><button class="btn pri" data-act="newCot">Nueva cotización</button>`)}${tabsHTML('cotizaciones', [['vigentes', 'Cotizaciones'], ['orden', 'Órdenes de trabajo y proceso'], ['vencidas', 'Cotizaciones vencidas']])}${rngBar('cotizaciones')}${searchBar('Buscar por número, cliente, cédula o RUC', `<select id="cotEst" aria-label="Estado"><option value="">Todos los estados</option>${['pendiente', 'aceptada', 'rechazada', 'facturada'].map(e => `<option value="${e}" ${S.q.cotEst === e ? 'selected' : ''}>${CEST[e][0]}</option>`).join('')}</select>`)}<div id="list">${LISTS.cotizaciones()}</div>`;
 
 /* ---- Notas de crédito ---- */
@@ -1101,7 +1135,7 @@ LISTS.compras = () => { const q = Q(), tab = curTab('compras', 'compras');
   const arr = vals('compras').filter(c => (!q || qnorm([c.numero, c.prov.nombre, c.nFactura].join(' ')).includes(q)) && inRng('compras', c)).sort((a, b) => b.ts - a.ts);
   S.csv = [['Fecha', 'Número', 'Proveedor', 'Factura del proveedor', 'Subtotal', 'ITBMS', 'Total', 'Estado'], ...arr.map(c => [c.fecha, c.numero, c.prov.nombre, c.nFactura || '', c.subtotal, c.itbms, c.total, c.anulada ? 'anulada' : c.estadoPago])]; S.csvName = 'consulta-compras';
   const rows = arr.map(c => `<tr style="${c.anulada ? 'opacity:.55' : ''}"><td><b>${esc(c.numero)}</b></td><td>${fmtDate(c.fecha)}</td><td>${esc(c.prov.nombre)}<div class="muted small">${c.nFactura ? 'Fact. prov. ' + esc(c.nFactura) : ''}</div></td><td class="n">${money(c.itbms)}</td><td class="n">${money(c.total)}</td><td>${c.anulada ? badge('Anulada', 'bad') : c.estadoPago === 'pendiente' ? badge('Por pagar', 'warn') : badge('Pagada', 'good')}</td><td class="acts"><button class="btn sm" data-act="viewCompra" data-id="${c.id}">Detalle</button>${c.estadoPago === 'pendiente' && !c.anulada ? `<button class="btn sm" data-act="payCompra" data-id="${c.id}">Pagar</button>` : ''}${c.anulada ? '' : `<button class="btn sm bad" data-act="voidCompra" data-id="${c.id}">Anular</button>`}</td></tr>`);
-  return sumTiles('Compras en la consulta', arr.filter(c => !c.anulada)) + tableHTML([['Número'], ['Fecha'], ['Proveedor'], ['ITBMS', 'n'], ['Total', 'n'], ['Estado'], ['']], rows, 'No hay compras con ese filtro. Registra la primera con “Nueva compra”.'); };
+  return sumTiles('Compras en la consulta', arr.filter(c => !c.anulada), 'compra') + tableHTML([['Número'], ['Fecha'], ['Proveedor'], ['ITBMS', 'n'], ['Total', 'n'], ['Estado'], ['']], rows, 'No hay compras con ese filtro. Registra la primera con “Nueva compra”.'); };
 VIEWS.compras = () => S.editor && S.editor.kind === 'compra' ? editorHTML() : `${head('Compras e insumos', 'Lo que compras suma al inventario y al libro de compras', `<button class="btn" data-act="csv">Descargar consulta (CSV)</button><button class="btn" data-act="newProv">Nuevo proveedor</button><button class="btn pri" data-act="newCompra">Nueva compra</button>`)}${tabsHTML('compras', [['compras', 'Compras'], ['proveedores', 'Proveedores']])}${curTab('compras', 'compras') === 'compras' ? rngBar('compras') : ''}${searchBar('Buscar')}<div id="list">${LISTS.compras()}</div>`;
 function provModal(id, after) {
   const p = id ? Store.col('proveedores')[id] : {};
@@ -1678,8 +1712,9 @@ async function recalc() { const sum = {}; vals('kardex').forEach(k => { sum[k.pi
 
 /* ============ acciones ============ */
 const A = {
-  go: t => { S.view = t.dataset.v; if (t.dataset.tab) S.tab[t.dataset.v] = t.dataset.tab; S.holdRender = false; S.editor = null; S.stale = false; render(); window.scrollTo(0, 0); },
-  tab: t => { S.tab[t.dataset.v] = t.dataset.k; S.holdRender = false; render(); },
+  more: () => { S.lim = (S.lim || PAGE) + PAGE; const l = $('#list'); if (l && LISTS[S.view]) l.innerHTML = LISTS[S.view](); else render(); },
+  go: t => { S.lim = 0; S.view = t.dataset.v; if (t.dataset.tab) S.tab[t.dataset.v] = t.dataset.tab; S.holdRender = false; S.editor = null; S.stale = false; render(); window.scrollTo(0, 0); },
+  tab: t => { S.lim = 0; S.tab[t.dataset.v] = t.dataset.k; S.holdRender = false; render(); },
   mclose: () => closeModal(),
   logout: () => logout(),
   myPw: () => openModal('Cambiar mi contraseña', `${F('Contraseña actual', 'cur', '', { type: 'password', req: 1, attr: 'autocomplete="current-password"' })}${F('Contraseña nueva', 'nw', '', { type: 'password', req: 1, attr: 'autocomplete="new-password"' })}`, { onSave: async d => { const u = Store.col('users')[S.user.id]; if ((await hashPw(d.cur, u.salt)) !== u.hash) throw new Error('La contraseña actual no es correcta.'); if (d.nw.length < 6) throw new Error('Mínimo 6 caracteres.'); const o = cl(u); o.salt = uid() + uid(); o.hash = await hashPw(d.nw, o.salt); await Store.put('users', S.user.id, o); toast('Contraseña actualizada'); } }),
@@ -1689,15 +1724,16 @@ const A = {
   newCot: t => { S.editor = { kind: 'cotizacion', doc: newDoc('cotizacion', { clienteId: t.dataset.cli || '' }) }; S.view = 'cotizaciones'; render(); window.scrollTo(0, 0); },
   editCot: async t => { if (!(await lockTake('cotizaciones', t.dataset.id))) return; const q = Store.col('cotizaciones')[t.dataset.id]; S.editor = { kind: 'cotizacion', id: t.dataset.id, lock: 'cotizaciones_' + t.dataset.id, doc: newDoc('cotizacion', { ...descBase(num(q.descPct)), clienteId: q.clienteId, fecha: q.fecha, validez: q.validez, entrega: q.entrega || '', atencion: q.atencion || '', descripcion: q.descripcion || '', notas: q.notas, lineas: cl(q.lineas) }) }; render(); window.scrollTo(0, 0); },
   cotFacturar: t => cotAFactura(t.dataset.id),
-  tileHist: t => { const T = TILE[t.dataset.key]; if (!T) return; const col = T.kind === 'factura' ? 'facturas' : T.kind === 'nota' ? 'notas' : 'cotizaciones';
+  tileHist: t => { const T = TILE[t.dataset.key]; if (!T) return; const col = T.kind === 'factura' ? 'facturas' : T.kind === 'nota' ? 'notas' : T.kind === 'compra' ? 'compras' : 'cotizaciones';
     const L = T.ids.map(i => Store.col(col)[i] && Object.assign({}, Store.col(col)[i], { id: i })).filter(Boolean).sort((a, b) => (b.fecha || '').localeCompare(a.fecha || '') || (b.ts || 0) - (a.ts || 0));
-    const est = d => T.kind === 'factura' ? (FAC_ST[facSt(d)] || [''])[0] : T.kind === 'cotizacion' ? (cotVencida(d) ? 'Vencida' : (CEST[d.estado] || [d.estado])[0]) : esc(d.motivo || '');
-    openModal(`Historial · ${T.title} (${L.length})`, `<p class="muted small" style="margin:0 0 8px">Toca una fila para abrir el documento.</p>` + tableHTML([['Número'], ['Fecha'], ['Cliente'], ['Estado'], ['Total', 'n']], L.map(d => `<tr class="rowlink" data-act="view" data-kind="${T.kind}" data-id="${d.id}"><td><b>${esc(d.numero)}</b></td><td>${fmtDate(d.fecha)}</td><td>${esc(d.cli.nombre)}</td><td>${est(d)}</td><td class="n">${money(d.total)}</td></tr>`), 'No hay documentos.'), { wide: true, noFooter: true });
+    const est = d => T.kind === 'compra' ? (d.anulada ? 'Anulada' : d.estadoPago === 'pendiente' ? 'Por pagar' : 'Pagada') : T.kind === 'factura' ? (FAC_ST[facSt(d)] || [''])[0] : T.kind === 'cotizacion' ? (cotVencida(d) ? 'Vencida' : (CEST[d.estado] || [d.estado])[0]) : esc(d.motivo || '');
+    openModal(`Historial · ${T.title} (${L.length})`, `<p class="muted small" style="margin:0 0 8px">Toca una fila para abrir el documento.</p>` + tableHTML([['Número'], ['Fecha'], ['Cliente'], ['Estado'], ['Total', 'n']], L.map(d => `<tr class="rowlink" data-act="${T.kind === 'compra' ? 'viewCompra' : 'view'}" data-kind="${T.kind}" data-id="${d.id}"><td><b>${esc(d.numero)}</b></td><td>${fmtDate(d.fecha)}</td><td>${esc((d.cli || d.prov || {}).nombre)}</td><td>${est(d)}</td><td class="n">${money(d.total)}</td></tr>`), 'No hay documentos.'), { wide: true, noFooter: true });
   },
   cotOrden: t => orderModal(t.dataset.id, 'cotizacion'),
   cotProc: t => procModal(t.dataset.id),
   ordSeg: t => segModal(t.dataset.id),
-  procPdf: async t => { const d = findDoc('cotizacion', t.dataset.id); const doc = makePDF('cotizacion', d, 'Orden de proceso'); if (!doc) return; const nm = `ORDEN-PROCESO-${d.numero}.pdf`, buf = doc.output('arraybuffer'); await saveFile(nm, buf); await toDriveCopy(ordFolder('cotizacion', d), nm, new Uint8Array(buf), 'application/pdf'); },
+  avisoCli: t => avisoCliModal(t.dataset.id),
+  procPdf: async t => { const d = findDoc('cotizacion', t.dataset.id); const doc = makePDF('cotizacion', d, 'Orden de proceso'); if (!doc) return; const nm = `ORDEN-PROCESO-${d.numero}.pdf`, buf = doc.output('arraybuffer'); await saveFile(nm, buf); await ordRec('cotizacion', t.dataset.id, nm, await toDriveCopy(ordFolder('cotizacion', d), nm, new Uint8Array(buf), 'application/pdf')); },
   cotEstadoSet: async t => { const id = t.dataset.id, o = cl(Store.col('cotizaciones')[id]); o.estado = t.dataset.v; if (o.estado === 'orden' && !o.fechaOrden) o.fechaOrden = today(); if (o.estado === 'orden' && !o.fase) { o.fase = 'diseno'; o.seguimiento = [{ ts: Date.now(), fecha: today(), usuario: S.user.nombre, tipo: 'fase', fase: 'diseno', texto: '' }]; } await Store.put('cotizaciones', id, o); toast('Ahora es una orden de trabajo y de proceso'); if (o.estado === 'orden') { try { const dd = makeOrderPDF(o); if (dd) { const nm = `ORDEN-${o.numero}.pdf`; await toDriveCopy('driveOrdenes', nm, new Uint8Array(dd.output('arraybuffer')), 'application/pdf'); } } catch (e) { } } },
   cotRenovar: t => { const id = t.dataset.id, q = Store.col('cotizaciones')[id]; openModal(`Renovar ${q.numero}`, `<p style="margin:0">La cotización vuelve a “Cotizaciones” con la fecha de hoy y 15 días de validez.</p>`, { saveText: 'Renovar', onSave: async () => { const o = cl(q); o.fecha = today(); o.validez = 15; await Store.put('cotizaciones', id, o); toast('Cotización renovada'); } }); },
   cotEliminar: t => { const id = t.dataset.id, q = Store.col('cotizaciones')[id]; if (!q || q.estado === 'facturada') return toast('No se puede eliminar una cotización ya facturada.', 'bad'); openModal(`Eliminar ${q.numero}`, `<p style="margin:0">${esc(q.cli.nombre)} · ${money(q.total)}. Se elimina para siempre y su número (${esc(q.numero)}) queda libre para la próxima cotización nueva.</p>`, { saveText: 'Eliminar', onSave: async () => { await cotLiberar(q); await Store.del('cotizaciones', id); toast('Cotización eliminada'); } }); },
@@ -1715,7 +1751,7 @@ const A = {
   markPaid: t => markPaid(t.dataset.id), abono: t => abonoModal(t.dataset.id),
   orden: t => orderModal(t.dataset.id),
   editFac: async t => { closeModalSilent(); const f = Store.col('facturas')[t.dataset.id]; if (!f) return; if (f.etapa !== 'produccion' || vals('notas').some(n => n.facturaNumero === f.numero)) return toast('Esta factura ya es final. Solo se corrige con una nota de crédito.', 'bad'); if (!(await lockTake('facturas', t.dataset.id))) return; S.editor = { kind: 'factura', id: t.dataset.id, lock: 'facturas_' + t.dataset.id, doc: newDoc('factura', { clienteId: f.clienteId || '', fecha: f.fecha, formaPago: f.formaPago, etapa: f.etapa, estadoFac: facCobrada(f) ? 'cobrada' : 'pendiente', atencion: f.atencion || '', descripcion: f.descripcion || '', notas: f.notas || '', ...descBase(num(f.descPct)), cotizacionId: f.cotizacionId || '', lineas: cl(f.lineas) }) }; S.view = 'facturas'; S.stale = false; render(); window.scrollTo(0, 0); },
-  ordenPdf: async t => { const kd = t.dataset.kind || 'factura'; const d = findDoc(kd, t.dataset.id); const doc = makeOrderPDF(d); if (!doc) return; const nm = `ORDEN-${d.numero}.pdf`, buf = doc.output('arraybuffer'); await saveFile(nm, buf); await toDriveCopy(ordFolder(kd, d), nm, new Uint8Array(buf), 'application/pdf'); },
+  ordenPdf: async t => { const kd = t.dataset.kind || 'factura'; const d = findDoc(kd, t.dataset.id); const doc = makeOrderPDF(d); if (!doc) return; const nm = `ORDEN-${d.numero}.pdf`, buf = doc.output('arraybuffer'); await saveFile(nm, buf); await ordRec(kd, t.dataset.id, nm, await toDriveCopy(ordFolder(kd, d), nm, new Uint8Array(buf), 'application/pdf')); },
   setEtapa: async t => { const f0 = Store.col('facturas')[t.dataset.id]; if (f0.etapa === 'produccion' && t.dataset.e !== 'produccion') { openModal(`Finalizar factura ${f0.numero}`, `<p style="margin:0">Al finalizarla ya no se podrá modificar. Si hay que corregirla o devolver dinero, se hace con una nota de crédito.</p>`, { saveText: 'Finalizar factura', onSave: async () => { const o = cl(f0); o.etapa = t.dataset.e || ''; await Store.put('facturas', t.dataset.id, o); toast(`Factura ${o.numero} finalizada`); } }); return; } const o = cl(Store.col('facturas')[t.dataset.id]); o.etapa = t.dataset.e || ''; await Store.put('facturas', t.dataset.id, o); toast(o.etapa === 'cobrar' ? 'Factura lista para cobrar' : o.etapa ? 'Factura en producción' : 'Factura marcada como entregada'); },
   newProd: () => prodModal(null), saveLineProd: t => { const l = S.editor && S.editor.doc.lineas[+t.dataset.i]; if (!l || !(l.desc || '').trim()) return toast('Escribe primero la descripción de la línea.', 'bad'); newProdFromLine(+t.dataset.i); }, editProd: async t => { if (!(await lockTake('productos', t.dataset.id))) return; S.modalLock = 'productos_' + t.dataset.id; prodModal(t.dataset.id); }, stockMov: t => stockModal(t.dataset.id), addInv: () => stockModal(null, 'entrada'),
   newProv: () => provModal(null), editProv: t => provModal(t.dataset.id), viewCompra: t => compraDetail(t.dataset.id),
@@ -1773,7 +1809,7 @@ function onField(e) {
   if (t.dataset && t.dataset.chg === 'anMes' && e.type === 'change') { if (/^\d{4}-\d{2}$/.test(t.value)) { S.anMes = t.value; S.holdRender = false; render(); } return; }
   if (t.dataset && t.dataset.chg === 'anAnio' && e.type === 'change') { S.anAnio = t.value; S.holdRender = false; render(); return; }
   if (t.dataset && t.dataset.k && S.editor) return edSet(t, e);
-  if (t.id === 'q') { S.q[S.view + ':' + curTab(S.view, '')] = t.value; const l = $('#list'); if (l && LISTS[S.view]) l.innerHTML = LISTS[S.view](); return; }
+  if (t.id === 'q') { S.q[S.view + ':' + curTab(S.view, '')] = t.value; S.lim = 0; clearTimeout(S.qT); S.qT = setTimeout(() => { const l = $('#list'); if (l && LISTS[S.view]) l.innerHTML = LISTS[S.view](); }, 160); return; }
   if (t.id === 'facEst') { S.q.facEst = t.value; const l = $('#list'); if (l) l.innerHTML = LISTS.facturas(); return; }
   if (t.dataset && t.dataset.rng) { rngOf(S.view)[t.dataset.rng] = t.value; const l = $('#list'); if (l && LISTS[S.view]) l.innerHTML = LISTS[S.view](); return; }
   if (t.id === 'cotEst') { S.q.cotEst = t.value; const l = $('#list'); if (l) l.innerHTML = LISTS.cotizaciones(); return; }
