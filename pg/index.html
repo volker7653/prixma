@@ -844,6 +844,7 @@ function avisosHTML() {
   if (listas) A_.push(['good', `${listas} orden(es) lista(s) para entrega y facturación`, col ? 'ordenes' : 'cotizaciones', 'orden']);
   if (enTrab && !col) A_.push(['warn', `${enTrab} orden(es) en trabajo, pendientes de facturar`, 'cotizaciones', 'orden']);
   if (!col) {
+    const pc = vals('facturas').filter(f => facSt(f) === 'porcobrar'); if (pc.length) A_.push(['warn', `${pc.length} factura(s) por cobrar (${money(pc.reduce((a, f) => a + saldoF(f), 0))})`, 'facturas', 'porcobrar']);
     const old = porCobrar().filter(f => f.fecha < addDaysISO(t, -30)); if (old.length) A_.push(['bad', `${old.length} factura(s) con más de 30 días por cobrar (${money(old.reduce((a, f) => a + saldoF(f), 0))})`, 'facturas', 'porcobrar']);
     const por = vals('cotizaciones').filter(c => c.estado === 'pendiente' && !cotVencida(c) && addDaysISO(c.fecha, 15) <= addDaysISO(t, 3)).length; if (por) A_.push(['warn', `${por} cotización(es) vencen en 3 días o menos`, 'cotizaciones', 'vigentes']);
     const ve = vals('cotizaciones').filter(cotVencida).length; if (ve) A_.push(['warn', `${ve} cotización(es) vencida(s)`, 'cotizaciones', 'vencidas']);
