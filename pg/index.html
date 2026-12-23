@@ -227,13 +227,13 @@ const Store = {
     this.data[c] = this.data[c] || {}; this.data[c][id] = obj;
     try { if (this.db) await this.db.collection(c).doc(id).set(obj); else this.persist(); }
     catch (e) { if (prev === undefined) delete this.data[c][id]; else this.data[c][id] = prev; queueRefresh(); throw e; }
-    queueRefresh();
+    queueRefresh(); bitLog(c, id, prev, obj);
   },
   async del(c, id) {
     const prev = (this.data[c] || {})[id]; cierreGuard(c, prev, null); if (this.data[c]) delete this.data[c][id];
     try { if (this.db) await this.db.collection(c).doc(id).delete(); else this.persist(); }
     catch (e) { if (prev !== undefined) this.data[c][id] = prev; queueRefresh(); throw e; }
-    queueRefresh();
+    queueRefresh(); bitLog(c, id, prev, null);
   },
   async nextNum(key) {
     if (this.db && this.db.counterNext) { const n = await this.db.counterNext(key, this.holder); this.data.counters = Object.assign({}, this.data.counters, { [key]: { n } }); return n; }
@@ -669,7 +669,7 @@ function makeOrderPDF(d) {
 function procModal(id) {
   const d = findDoc('cotizacion', id); if (!d) return;
   const prods = Store.col('productos'); let costo = 0, sinCosto = 0; d.lineas.forEach(l => { const pr = l.pid && prods[l.pid]; if (pr && pr.costo > 0) costo += l.cant * pr.costo; else sinCosto++; }); costo = r2(costo); const gan = r2(d.subtotal - costo);
-  openModal(`Orden de proceso · ${d.numero}`, `<div class="card noprint" style="margin-bottom:10px"><b>Rentabilidad estimada (solo interno)</b><div class="muted small">Venta sin ITBMS ${money(d.subtotal)} · Costo de materiales ${money(costo)} · <b>Ganancia ${money(gan)}${d.subtotal > 0 ? ' (' + r2(gan / d.subtotal * 100) + '%)' : ''}</b>${sinCosto ? ` · ${sinCosto} línea(s) sin costo registrado no se cuentan` : ''}</div></div><div class="dbar noprint"><button type="button" class="btn pri" data-act="procPdf" data-id="${id}">Descargar PDF con precios</button></div>${docHTML('cotizacion', d, 'Orden de proceso')}`, { wide: true, noFooter: true, noFocus: true });
+  openModal(`Orden de proceso · ${d.numero}`, `<div class="card noprint" style="margin-bottom:10px"><b>Rentabilidad estimada (solo interno)</b><div class="muted small">Venta sin ITBMS ${money(d.subtotal)} · Costo de materiales ${money(costo)} · <b>Ganancia ${money(gan)}${d.subtotal > 0 ? ' (' + r2(gan / d.subtotal * 100) + '%)' : ''}</b>${num(cfg().gastoGenPct) > 0 ? ` · Gastos generales (${num(cfg().gastoGenPct)} % de la venta) ${money(r2(d.subtotal * num(cfg().gastoGenPct) / 100))} · <b>Ganancia real ${money(r2(gan - d.subtotal * num(cfg().gastoGenPct) / 100))}</b>` : ''}${sinCosto ? ` · ${sinCosto} línea(s) sin costo registrado no se cuentan` : ''}</div></div><div class="dbar noprint"><button type="button" class="btn pri" data-act="procPdf" data-id="${id}">Descargar PDF con precios</button></div>${docHTML('cotizacion', d, 'Orden de proceso')}`, { wide: true, noFooter: true, noFocus: true });
 }
 const FASES = [['diseno', 'Diseño'], ['aprobacion', 'Aprobación'], ['confeccion', 'Confección'], ['listo', 'Listo para entrega y facturación']];
 const faseTxt = k => (FASES.find(f => f[0] === k) || FASES[0])[1];
@@ -884,6 +884,7 @@ function avisosHTML() {
   if (!col) {
     const pc = vals('facturas').filter(f => facSt(f) === 'porcobrar'); if (pc.length) A_.push(['warn', `${pc.length} factura(s) por cobrar (${money(pc.reduce((a, f) => a + saldoF(f), 0))})`, 'facturas', 'porcobrar']);
     const old = porCobrar().filter(f => f.fecha < addDaysISO(t, -30)); if (old.length) A_.push(['bad', `${old.length} factura(s) con más de 30 días por cobrar (${money(old.reduce((a, f) => a + saldoF(f), 0))})`, 'facturas', 'porcobrar']);
+    const pp = vals('compras').filter(c => c.estadoPago === 'pendiente' && !c.anulada).concat(vals('recibidas').filter(c => c.estadoPago === 'pendiente' && !c.anulada)); if (pp.length && can('compras')) A_.push(['warn', `${pp.length} compra(s) o factura(s) de proveedores por pagar (${money(pp.reduce((a, c) => a + c.total, 0))})`, 'contabilidad', 'provs']);
     const por = vals('cotizaciones').filter(c => c.estado === 'pendiente' && !cotVencida(c) && addDaysISO(c.fecha, 15) <= addDaysISO(t, 3)).length; if (por) A_.push(['warn', `${por} cotización(es) vencen en 3 días o menos`, 'cotizaciones', 'vigentes']);
     const ve = vals('cotizaciones').filter(cotVencida).length; if (ve) A_.push(['warn', `${ve} cotización(es) vencida(s)`, 'cotizaciones', 'vencidas']);
     const ov = ords.filter(ordVencida).length; if (ov) A_.push(['warn', `${ov} orden(es) con más de 15 días sin facturar`, 'cotizaciones', 'orden']);
@@ -1143,7 +1144,7 @@ function provModal(id, after) {
 }
 function compraDetail(id) {
   const c = Store.col('compras')[id];
-  openModal(`Compra ${c.numero}`, `<div class="muted">${esc(c.prov.nombre)} · ${fmtDate(c.fecha)}${c.nFactura ? ' · Fact. prov. ' + esc(c.nFactura) : ''}</div>${tableHTML([['Descripción'], ['Cant.', 'n'], ['Costo', 'n'], ['ITBMS', 'n'], ['Importe', 'n']], c.lineas.map(l => `<tr><td>${esc(l.desc)}</td><td class="n">${l.cant}</td><td class="n">${money(l.precio)}</td><td class="n">${l.itbms}%</td><td class="n">${money(r2(l.cant * l.precio))}</td></tr>`), '')}<div class="tot"><div>Subtotal<span>${money(c.subtotal)}</span></div><div>ITBMS<span>${money(c.itbms)}</span></div><div class="g">Total<span>${money(c.total)}</span></div></div>${c.notas ? `<p class="muted">${esc(c.notas)}</p>` : ''}`, { wide: true, noFooter: true, noFocus: true });
+  openModal(`Compra ${c.numero}`, `<div class="muted">${esc(c.prov.nombre)} · ${fmtDate(c.fecha)}${c.nFactura ? ' · Fact. prov. ' + esc(c.nFactura) : ''}</div>${tableHTML([['Descripción'], ['Cant.', 'n'], ['Costo', 'n'], ['ITBMS', 'n'], ['Importe', 'n']], c.lineas.map(l => `<tr><td>${esc(l.desc)}</td><td class="n">${l.cant}</td><td class="n">${money(l.precio)}</td><td class="n">${l.itbms}%</td><td class="n">${money(r2(l.cant * l.precio))}</td></tr>`), '')}<div class="tot"><div>Subtotal<span>${money(c.subtotal)}</span></div><div>ITBMS<span>${money(c.itbms)}</span></div><div class="g">Total<span>${money(c.total)}</span></div></div>${c.notas ? `<p class="muted">${esc(c.notas)}</p>` : ''}<div class="dbar noprint">${c.soporteUrl ? `<a class="btn" href="${esc(c.soporteUrl)}" target="_blank" rel="noopener">Ver soporte</a>` : ''}${isAdmin() || can('compras') ? `<button type="button" class="btn" data-act="compraSoporte" data-id="${id}">${c.soporteUrl || c.soporteId ? 'Cambiar soporte' : 'Adjuntar soporte'}</button>` : ''}</div>`, { wide: true, noFooter: true, noFocus: true });
 }
 
 /* ---- Caja menuda ---- */
@@ -1179,6 +1180,7 @@ const ACC = {
 const TACC = { A: 'Activo', P: 'Pasivo', C: 'Patrimonio', I: 'Ingreso', G: 'Costo o gasto' };
 const accName = c => c + ' · ' + (ACC[c] ? ACC[c][0] : c);
 function journal() {
+  applyCuentas();
   const J = [], P = Store.col('productos'), c = cfg(), FA = Store.col('facturas');
   const add = (fecha, ts, ref, concepto, L, tipo) => { const LL = L.map(l => ({ c: l[0], d: r2(l[1] || 0), h: r2(l[2] || 0) })).filter(l => l.d || l.h); if (LL.length) J.push({ fecha, ts: ts || 0, ref, concepto, L: LL, tipo }); };
   const costOf = l => { const p = l.pid && P[l.pid]; if (!p || p.tipo === 'servicio') return 0; return r2(l.cant * (l.costo != null ? l.costo : (p.costo || 0))); };
@@ -1224,16 +1226,18 @@ function journal() {
     else if (k.cant < 0) add(k.fecha, k.ts, k.codigo, t, [['6301', v, 0], ['1301', 0, v]], 'inventario');
     else add(k.fecha, k.ts, k.codigo, t, [['1301', v, 0], ['6301', 0, v]], 'inventario');
   });
-  vals('asientos').forEach(a => add(a.fecha, a.ts, a.numero, a.concepto + ' (manual)', a.lineas.map(l => [l.c, l.d, l.h]), 'manual'));
+  vals('asientos').forEach(a => add(a.fecha, a.ts, a.numero, a.concepto + (a.tipo ? '' : ' (manual)'), a.lineas.map(l => [l.c, l.d, l.h]), a.tipo || 'manual'));
+  activosJournal(add);
   return J.sort((a, b) => a.fecha.localeCompare(b.fecha) || a.ts - b.ts);
 }
 function accTotals(J, upTo, from) {
-  const m = {}; J.forEach(a => { if (a.fecha > upTo || (from && a.fecha < from)) return; a.L.forEach(l => { const o = m[l.c] || (m[l.c] = { d: 0, h: 0 }); o.d = r2(o.d + l.d); o.h = r2(o.h + l.h); }); }); return m;
+  const m = {}; J.forEach(a => { if (a.fecha > upTo || (from && (a.fecha < from || a.tipo === 'cierre'))) return; a.L.forEach(l => { const o = m[l.c] || (m[l.c] = { d: 0, h: 0 }); o.d = r2(o.d + l.d); o.h = r2(o.h + l.h); }); }); return m;
 }
 const natBal = (c, o) => { if (!o || !ACC[c]) return 0; const x = r2(o.d - o.h); return (ACC[c][1] === 'A' || ACC[c][1] === 'G') ? x : -x; };
 const sumRows = (arr, i) => r2(arr.reduce((s, x) => s + x[i], 0));
-const ctaTab = [['resumen', 'Resumen'], ['diario', 'Libro diario'], ['mayor', 'Libro mayor'], ['comprobacion', 'Balance de comprobación'], ['estados', 'Estados financieros'], ['ventas', 'Libro de ventas'], ['compras', 'Libro de compras'], ['recibidas', 'Facturas recibidas'], ['cobrar', 'Por cobrar y por pagar'], ['cuentas', 'Cuentas y asientos'], ['renta', 'Declaración de renta']];
+const ctaTab = [['resumen', 'Resumen'], ['diario', 'Libro diario'], ['mayor', 'Libro mayor'], ['comprobacion', 'Balance de comprobación'], ['estados', 'Estados financieros'], ['ventas', 'Libro de ventas'], ['compras', 'Libro de compras'], ['recibidas', 'Facturas recibidas'], ['cobrar', 'Por cobrar y por pagar'], ['cuentas', 'Cuentas y asientos'], ['renta', 'Declaración de renta'], ['comparativo', 'Comparativo'], ['impuestos', 'Impuestos'], ['apertura', 'Apertura y cierre anual'], ['activos', 'Activos fijos'], ['planilla', 'Planilla'], ['provs', 'Por pagar a proveedores'], ['plan', 'Plan de cuentas'], ['bitacora', 'Bitácora']];
 VIEWS.contabilidad = () => {
+  applyCuentas();
   const per = perDef(), tab = curTab('contabilidad', 'resumen'), R = resumen(per.d, per.h);
   const bar = `<div class="bar"><input type="date" data-per="d" id="p_d" value="${per.d}" aria-label="Desde"><input type="date" data-per="h" id="p_h" value="${per.h}" aria-label="Hasta"><button class="btn sm" data-act="perMes">Este mes</button><button class="btn sm" data-act="perAnio">Este año</button><button class="btn sm" data-act="perTodo">Todo</button></div>`;
   const csvBtn = `<div class="actions"><button class="btn" data-act="csv">Descargar CSV</button></div>`;
@@ -1302,13 +1306,139 @@ VIEWS.contabilidad = () => {
     <div class="actions"><button class="btn pri" data-act="rentaView">Ver informe completo para imprimir</button><button class="btn" data-act="rentaX" data-w="pdf">Descargar PDF</button><button class="btn" data-act="rentaX" data-w="paquete">Descargar paquete (PDF + 5 CSV)</button></div>
     <div class="actions"><span class="muted small">CSV sueltos:</span><button class="btn sm" data-act="rentaX" data-w="er">Estado de resultados</button><button class="btn sm" data-act="rentaX" data-w="itbms">ITBMS por mes</button><button class="btn sm" data-act="rentaX" data-w="bal">Balance</button><button class="btn sm" data-act="rentaX" data-w="ventas">Detalle de ventas</button><button class="btn sm" data-act="rentaX" data-w="compras">Detalle de compras y gastos</button><button class="btn sm" data-act="rentaX" data-w="todo">Todo en un CSV</button></div></div>
     ${rentaHTML(secs.filter(x => ['er', 'itbms'].includes(x.k)), per.d, per.h)}<p class="note small" style="margin:0">${esc(RENTA_NOTA)}</p>`;
+  } else if (CTA2[tab]) {
+    body = CTA2[tab](per, R);
   } else {
     const J = journal(), g = accTotals(J, '9999-12-31', '');
     body = `<div class="actions"><button class="btn pri" data-act="newAsiento">Nuevo asiento manual</button></div>${tableHTML([['Cuenta'], ['Tipo'], ['Saldo actual', 'n']], Object.keys(ACC).map(c => `<tr><td>${esc(accName(c))}</td><td>${TACC[ACC[c][1]]}</td><td class="n">${money(natBal(c, g[c]))}</td></tr>`), '')}
-    <h2>Asientos manuales</h2><p class="muted small" style="margin:-6px 0 0">Úsalos para lo que el sistema no registra solo: salarios, alquiler, aportes del dueño, gastos bancarios, saldos iniciales.</p>${tableHTML([['N.º'], ['Fecha'], ['Concepto'], ['Total', 'n'], ['']], vals('asientos').sort((a, b) => b.ts - a.ts).map(a => `<tr><td>${esc(a.numero)}</td><td>${fmtDate(a.fecha)}</td><td>${esc(a.concepto)}</td><td class="n">${money(a.lineas.reduce((s, l) => s + l.d, 0))}</td><td class="acts">${isAdmin() ? `<button class="btn sm bad" data-act="delAsiento" data-id="${a.id}">Eliminar</button>` : ''}</td></tr>`), 'Todavía no hay asientos manuales.')}`;
+    <h2>Asientos manuales</h2><p class="muted small" style="margin:-6px 0 0">Úsalos para lo que el sistema no registra solo: salarios, alquiler, aportes del dueño, gastos bancarios, saldos iniciales.</p>${tableHTML([['N.º'], ['Fecha'], ['Concepto'], ['Total', 'n'], ['']], vals('asientos').sort((a, b) => b.ts - a.ts).map(a => `<tr><td>${esc(a.numero)}</td><td>${fmtDate(a.fecha)}</td><td>${esc(a.concepto)}${a.reversado ? ' ' + badge('Reversado', 'warn') : ''}</td><td class="n">${money(a.lineas.reduce((s, l) => s + l.d, 0))}</td><td class="acts">${isAdmin() && !a.reversado && a.tipo !== 'reversa' ? `<button class="btn sm" data-act="revAsiento" data-id="${a.id}">Reversar</button>` : ''}${isAdmin() ? `<button class="btn sm bad" data-act="delAsiento" data-id="${a.id}">Eliminar</button>` : ''}</td></tr>`), 'Todavía no hay asientos manuales.')}`;
   }
   return `${head('Contabilidad', 'Libros, balances y estados financieros calculados con tus documentos', `<button class="btn pri" data-act="newAsiento">Asiento manual</button>`)}${bar}${tabsHTML('contabilidad', ctaTab)}${body}`;
 };
+/* ---- Contabilidad ampliada: comparativos, apertura y cierre anual, impuestos, activos, planilla, plan de cuentas, bitácora ---- */
+Object.assign(ACC, { '1501': ['Equipo y mobiliario', 'A'], '1502': ['Depreciación acumulada', 'A'], '2102': ['Cargas sociales y retenciones por pagar', 'P'], '2103': ['Décimo tercer mes por pagar', 'P'], '3103': ['Utilidades de años anteriores', 'C'], '6107': ['Cargas sociales patronales', 'G'], '6108': ['Provisión de décimo tercer mes', 'G'], '6401': ['Depreciación', 'G'] });
+function applyCuentas() { const c = Store.col('settings').cuentas || {}; Object.entries(c.extra || {}).forEach(([k, v]) => { ACC[k] = v; }); Object.entries(c.ren || {}).forEach(([k, n]) => { if (ACC[k]) ACC[k] = [n, ACC[k][1]]; }); }
+function gastoGenSug() { try { const J = journal(), h = today(), x = new Date(); x.setUTCMonth(x.getUTCMonth() - 3); const d = x.toISOString().slice(0, 10), m = accTotals(J, h, d), v = natBal('4101', m['4101']) + natBal('4102', m['4102']); const g = ['6102', '6103', '6104', '6105', '6106', '6107', '6401'].reduce((s, c) => s + natBal(c, m[c]), 0); return v > 0 ? r2(g / v * 100) : 0; } catch (e) { return 0; } }
+const lastDay = (y, m) => new Date(Date.UTC(+y, +m, 0)).toISOString().slice(0, 10);
+const setDoc = (k, fn) => { const o = cl(Store.col('settings')[k] || {}); return Store.put('settings', k, fn(o) || o); };
+/* activos fijos */
+const activos = () => ((Store.col('settings').activos || {}).lista || []);
+const depMensual = a => a.vida > 0 ? r2((a.costo - (a.residual || 0)) / a.vida) : 0;
+function depSchedule(a, hasta) {
+  const out = []; let y = +a.fecha.slice(0, 4), m = +a.fecha.slice(5, 7); const dep = depMensual(a);
+  for (let n = 0; n < a.vida; n++) { const fin = lastDay(y, m); if (fin > hasta) break; out.push([fin, n === a.vida - 1 ? r2(a.costo - (a.residual || 0) - dep * (a.vida - 1)) : dep]); m++; if (m > 12) { m = 1; y++; } }
+  return out;
+}
+function activosJournal(add) {
+  activos().forEach(a => {
+    add(a.fecha, a.ts || 0, 'ACT-' + String(a.id).slice(-4).toUpperCase(), 'Adquisición de activo: ' + a.nombre, [['1501', a.costo, 0], [a.origen === 'banco' ? '1101' : '6201', 0, a.costo]], 'activo');
+    depSchedule(a, today()).forEach(([f, v], i) => add(f, (a.ts || 0) + i + 1, 'ACT-' + String(a.id).slice(-4).toUpperCase(), 'Depreciación de ' + a.nombre + ' ' + f.slice(0, 7), [['6401', v, 0], ['1502', 0, v]], 'activo'));
+  });
+}
+/* bitácora */
+const BIT_COLS = { facturas: 1, notas: 1, compras: 1, recibidas: 1, caja: 1, asientos: 1 };
+const BIT_IGN = ['drive', 'ordFiles', 'avisos', 'envios', 'fase', 'seguimiento', 'fotoId', 'fotoUrl', 'foto', 'soporteUrl', 'soporteId'];
+function bitLog(c, id, prev, obj) {
+  if (!BIT_COLS[c] || S.noGuard || !S.user) return;
+  const strip = o => { if (!o) return ''; const x = Object.assign({}, o); BIT_IGN.forEach(k => delete x[k]); return JSON.stringify(x); };
+  const a = !obj ? 'eliminar' : !prev ? 'crear' : ((obj.anulada || obj.anulado) && !(prev.anulada || prev.anulado)) ? 'anular' : 'editar';
+  if (a === 'editar' && strip(prev) === strip(obj)) return;
+  const d = obj || prev; (S.bitQ = S.bitQ || []).push({ ts: Date.now(), u: S.user.usuario, c, id, n: d.numero || d.concepto || id, a });
+  clearTimeout(S.bitT); S.bitT = setTimeout(bitFlush, 2500);
+}
+async function bitFlush() {
+  const q = S.bitQ || []; S.bitQ = []; if (!q.length) return;
+  try { const cur = (Store.col('settings').bitacora || {}).lista || []; await Store.put('settings', 'bitacora', { lista: q.slice().reverse().concat(cur).slice(0, 800) }); } catch (e) { S.bitQ = q.concat(S.bitQ || []); }
+}
+/* pestañas nuevas */
+const CTA2 = {};
+const cmpRow = (t, a, b, bold) => { const v = r2(a - b), p = b ? Math.round(v / Math.abs(b) * 1000) / 10 : null; const B = x => bold ? '<b>' + x + '</b>' : x; return `<tr><td>${B(esc(t))}</td><td class="n">${B(money(a))}</td><td class="n">${B(money(b))}</td><td class="n">${B(money(v))}</td><td class="n">${p == null ? '—' : p + ' %'}</td></tr>`; };
+CTA2.comparativo = per => {
+  const J = journal(), mode = S.cmp || 'anio';
+  const sh = (d, n, y) => { const x = new Date(d + 'T00:00:00Z'); if (y) x.setUTCFullYear(x.getUTCFullYear() - 1); else x.setUTCDate(x.getUTCDate() - n); return x.toISOString().slice(0, 10); };
+  const dias = Math.round((new Date(per.h) - new Date(per.d)) / 864e5) + 1;
+  const p2 = mode === 'ant' ? { d: sh(per.d, dias), h: sh(per.d, 1) } : { d: sh(per.d, 0, 1), h: sh(per.h, 0, 1) };
+  const m1 = accTotals(J, per.h, per.d), m2 = accTotals(J, p2.h, p2.d), g1 = accTotals(J, per.h, ''), g2 = accTotals(J, p2.h, '');
+  const cods = t => Object.keys(ACC).filter(c => ACC[c][1] === t);
+  const sec = (t, mm1, mm2) => cods(t).map(c => [c, natBal(c, mm1[c]), natBal(c, mm2[c])]).filter(x => x[1] || x[2]);
+  const ing = sec('I', m1, m2), gas = sec('G', m1, m2), S_ = (a, i) => r2(a.reduce((s, x) => s + x[i], 0));
+  const ti = [S_(ing, 1), S_(ing, 2)], tg = [S_(gas, 1), S_(gas, 2)], ut = [r2(ti[0] - tg[0]), r2(ti[1] - tg[1])];
+  const res = g => r2(cods('I').reduce((s, c) => s + natBal(c, g[c]), 0) - cods('G').reduce((s, c) => s + natBal(c, g[c]), 0));
+  const bs = t => sec(t, g1, g2);
+  const A_ = bs('A'), P_ = bs('P'), C_ = bs('C'), r1 = res(g1), r2_ = res(g2);
+  const ta = [S_(A_, 1), S_(A_, 2)], tp = [S_(P_, 1), S_(P_, 2)], tc = [r2(S_(C_, 1) + r1), r2(S_(C_, 2) + r2_)];
+  S.csv = [['Concepto', 'Período actual', 'Período anterior', 'Variación'], ['Ingresos', ti[0], ti[1], r2(ti[0] - ti[1])], ...gas.map(x => [ACC[x[0]][0], x[1], x[2], r2(x[1] - x[2])]), ['Utilidad neta', ut[0], ut[1], r2(ut[0] - ut[1])], ['Total activos', ta[0], ta[1], r2(ta[0] - ta[1])], ['Total pasivos', tp[0], tp[1], r2(tp[0] - tp[1])], ['Total patrimonio', tc[0], tc[1], r2(tc[0] - tc[1])]]; S.csvName = 'estados-comparativos';
+  const head = `<thead><tr><th></th><th class="n">Actual</th><th class="n">Anterior</th><th class="n">Variación</th><th class="n">%</th></tr></thead>`;
+  return `<div class="actions"><select id="cmpSel" aria-label="Comparar con"><option value="anio" ${mode === 'anio' ? 'selected' : ''}>Mismo período del año anterior</option><option value="ant" ${mode === 'ant' ? 'selected' : ''}>Período anterior de igual duración</option></select><button class="btn" data-act="csv">Descargar CSV</button></div>
+  <p class="muted small" style="margin:0">Actual: ${fmtDate(per.d)} al ${fmtDate(per.h)} · Anterior: ${fmtDate(p2.d)} al ${fmtDate(p2.h)}. Cambia las fechas arriba para otro período.</p>
+  <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,560px),1fr));align-items:start"><div class="card" style="min-width:0"><h2>Estado de resultados</h2><div class="tw"><table style="min-width:0">${head}<tbody>${ing.map(x => cmpRow(ACC[x[0]][0], x[1], x[2])).join('')}${cmpRow('Total de ingresos', ti[0], ti[1], 1)}${gas.map(x => cmpRow(ACC[x[0]][0], x[1], x[2])).join('')}${cmpRow('Total de costos y gastos', tg[0], tg[1], 1)}${cmpRow('Utilidad neta', ut[0], ut[1], 1)}</tbody></table></div></div>
+  <div class="card" style="min-width:0"><h2>Balance general</h2><div class="tw"><table style="min-width:0">${head}<tbody>${A_.map(x => cmpRow(ACC[x[0]][0], x[1], x[2])).join('')}${cmpRow('Total activos', ta[0], ta[1], 1)}${P_.map(x => cmpRow(ACC[x[0]][0], x[1], x[2])).join('')}${cmpRow('Total pasivos', tp[0], tp[1], 1)}${C_.map(x => cmpRow(ACC[x[0]][0], x[1], x[2])).join('')}${cmpRow('Resultado acumulado', r1, r2_)}${cmpRow('Total patrimonio', tc[0], tc[1], 1)}</tbody></table></div></div></div>`;
+};
+CTA2.impuestos = () => {
+  const J = journal(), y = S.impY || today().slice(0, 4), ret = Store.col('settings').retenciones || {}, imp = Store.col('settings').impuestos || {};
+  const yrs = []; for (let i = +today().slice(0, 4); i >= +today().slice(0, 4) - 4; i--) yrs.push(String(i));
+  let tc = 0, tp = 0, tr = 0; const rows = [];
+  for (let i = 1; i <= 12; i++) {
+    const m = y + '-' + pad(i, 2), t = accTotals(J, lastDay(y, i), m + '-01'), cob = natBal('2201', t['2201']), pag = natBal('1401', t['1401']), rt = num(ret[m]), neto = r2(cob - pag - rt);
+    tc = r2(tc + cob); tp = r2(tp + pag); tr = r2(tr + rt);
+    rows.push(`<tr><td>${esc(mesLbl(m))}</td><td class="n">${money(cob)}</td><td class="n">${money(pag)}</td><td class="n">${money(rt)}</td><td class="n"><b style="color:${neto > 0 ? 'var(--warn)' : 'var(--good)'}">${money(neto)}</b></td><td class="acts"><button class="btn sm" data-act="impRet" data-m="${m}">Retenido</button></td></tr>`);
+  }
+  rows.push(`<tr><td><b>Total ${y}</b></td><td class="n"><b>${money(tc)}</b></td><td class="n"><b>${money(tp)}</b></td><td class="n"><b>${money(tr)}</b></td><td class="n"><b>${money(r2(tc - tp - tr))}</b></td><td></td></tr>`);
+  const tt = accTotals(J, y + '-12-31', y + '-01-01'), util = r2(Object.keys(ACC).filter(c => ACC[c][1] === 'I').reduce((s, c) => s + natBal(c, tt[c]), 0) - Object.keys(ACC).filter(c => ACC[c][1] === 'G').reduce((s, c) => s + natBal(c, tt[c]), 0));
+  const tasa = num(imp.isrTasa), isr = util > 0 ? r2(util * tasa / 100) : 0;
+  S.csv = [['Mes', 'ITBMS cobrado (neto de notas)', 'ITBMS pagado', 'ITBMS retenido', 'ITBMS a pagar'], ...Array.from({ length: 12 }, (_, i) => { const m = y + '-' + pad(i + 1, 2), t = accTotals(J, lastDay(y, i + 1), m + '-01'), c = natBal('2201', t['2201']), p = natBal('1401', t['1401']); return [m, c, p, num(ret[m]), r2(c - p - num(ret[m]))]; })]; S.csvName = 'itbms-' + y;
+  return `<div class="actions"><select id="impYSel" aria-label="Año">${yrs.map(a => `<option ${a === y ? 'selected' : ''}>${a}</option>`).join('')}</select><button class="btn" data-act="csv">Descargar CSV</button></div>
+  <div class="card"><h2 style="margin-bottom:6px">ITBMS por mes</h2><p class="muted small" style="margin:0 0 8px">Cobrado menos pagado menos lo que tus clientes te retuvieron. Un valor negativo es crédito a tu favor. Es un resumen para preparar la declaración; confírmala con tu contador.</p>${tableHTML([['Mes'], ['Cobrado', 'n'], ['Pagado', 'n'], ['Retenido', 'n'], ['A pagar', 'n'], ['']], rows, '')}</div>
+  <div class="card"><h2 style="margin-bottom:6px">Renta estimada ${y}</h2><table style="min-width:0"><tbody>${anRow('Utilidad neta del año', util)}${anRow('Tasa que usas (%)', tasa)}${anRow('Renta estimada', isr, 1)}${anRow('Cada una de 3 cuotas', r2(isr / 3))}</tbody></table><div class="actions" style="margin-top:8px"><button class="btn" data-act="impTasa">Cambiar tasa</button></div><p class="note small" style="margin:8px 0 0">Es solo una estimación sobre la utilidad contable. La tasa, las deducciones y las fechas de pago dependen de tu situación fiscal: escribe la que te indique tu contador.</p></div>`;
+};
+CTA2.apertura = () => {
+  const J = journal(), y0 = Math.min(+today().slice(0, 4), ...J.filter(a => a.fecha > '1990').map(a => +a.fecha.slice(0, 4))), L = vals('asientos').filter(a => a.tipo === 'apertura' || a.tipo === 'cierre').sort((a, b) => b.fecha.localeCompare(a.fecha));
+  const yrs = []; for (let y = y0; y <= +today().slice(0, 4); y++) yrs.push(y);
+  const filas = yrs.map(y => { const c = vals('asientos').find(a => a.tipo === 'cierre' && a.anio === y), t = accTotals(J, y + '-12-31', y + '-01-01'), u = r2(Object.keys(ACC).filter(k => ACC[k][1] === 'I').reduce((s, k) => s + natBal(k, t[k]), 0) - Object.keys(ACC).filter(k => ACC[k][1] === 'G').reduce((s, k) => s + natBal(k, t[k]), 0));
+    return `<tr><td>${y}</td><td class="n">${money(u)}</td><td>${c ? badge('Cerrado', 'good') : (y < +today().slice(0, 4) ? badge('Abierto', 'warn') : badge('En curso', ''))}</td><td class="acts">${c ? (isAdmin() ? `<button class="btn sm bad" data-act="delAsiento" data-id="${c.id}">Reabrir</button>` : '') : (y < +today().slice(0, 4) && isAdmin() ? `<button class="btn sm pri" data-act="cierreAnio" data-y="${y}">Cerrar el año</button>` : '')}</td></tr>`; });
+  return `<div class="card"><h2 style="margin-bottom:6px">Saldos iniciales</h2><p class="muted small" style="margin:0 0 8px">Si empezaste el programa con dinero en bancos, cuentas por cobrar, inventario o deudas que ya existían, regístralos aquí una sola vez para que el balance cuadre.</p><div class="actions"><button class="btn pri" data-act="aperturaNueva">Registrar saldos iniciales</button></div></div>
+  <div class="card"><h2 style="margin-bottom:6px">Cierre anual</h2><p class="muted small" style="margin:0 0 8px">Cierra las cuentas de ingresos y gastos del año y pasa la utilidad a patrimonio (Utilidades de años anteriores). Los estados del año cerrado siguen mostrándose completos.</p>${tableHTML([['Año'], ['Utilidad neta', 'n'], ['Estado'], ['']], filas, '')}</div>
+  ${L.length ? `<div class="card"><h2 style="margin-bottom:6px">Asientos de apertura y cierre</h2>${tableHTML([['N.º'], ['Fecha'], ['Concepto'], ['']], L.map(a => `<tr><td>${esc(a.numero)}</td><td>${fmtDate(a.fecha)}</td><td>${esc(a.concepto)}</td><td class="acts">${isAdmin() ? `<button class="btn sm bad" data-act="delAsiento" data-id="${a.id}">Eliminar</button>` : ''}</td></tr>`), '')}</div>` : ''}`;
+};
+CTA2.activos = () => {
+  const L = activos(), t = today();
+  const rows = L.map(a => { const dep = depSchedule(a, t).reduce((s, x) => r2(s + x[1]), 0); return `<tr><td>${esc(a.nombre)}</td><td>${fmtDate(a.fecha)}</td><td class="n">${money(a.costo)}</td><td class="n">${a.vida} m</td><td class="n">${money(depMensual(a))}</td><td class="n">${money(dep)}</td><td class="n">${money(r2(a.costo - dep))}</td><td class="acts">${isAdmin() ? `<button class="btn sm bad" data-act="actDel" data-id="${a.id}">Eliminar</button>` : ''}</td></tr>`; });
+  S.csv = [['Activo', 'Fecha', 'Costo', 'Vida (meses)', 'Depreciación mensual', 'Depreciación acumulada', 'Valor en libros'], ...L.map(a => { const d = depSchedule(a, t).reduce((s, x) => r2(s + x[1]), 0); return [a.nombre, a.fecha, a.costo, a.vida, depMensual(a), d, r2(a.costo - d)]; })]; S.csvName = 'activos-fijos';
+  return `<div class="actions"><button class="btn pri" data-act="actNuevo">Nuevo activo</button><button class="btn" data-act="csv">Descargar CSV</button></div><p class="muted small" style="margin:0">Maquinaria, computadoras y equipo que duran años. Se deprecian en línea recta, mes a mes, y el gasto entra solo a la contabilidad. Pregunta a tu contador la vida útil de cada tipo de equipo.</p>${tableHTML([['Activo'], ['Compra'], ['Costo', 'n'], ['Vida', 'n'], ['Dep. mensual', 'n'], ['Dep. acumulada', 'n'], ['Valor en libros', 'n'], ['']], rows, 'Todavía no registras activos fijos.')}`;
+};
+const planCfg = () => Object.assign({ ssEmp: 9.75, ssPat: 12.25, seEmp: 1.25, sePat: 1.5, rp: 0 }, (Store.col('settings').planilla || {}).tasas || {});
+CTA2.planilla = () => {
+  const P = Store.col('settings').planilla || {}, E = P.empleados || [], T = planCfg(), br = r2(E.reduce((s, e) => s + num(e.salario), 0));
+  const emp = r2(br * (T.ssEmp + T.seEmp) / 100), pat = r2(br * (T.ssPat + T.sePat + T.rp) / 100), dec = r2(br / 12);
+  const hechas = vals('asientos').filter(a => a.tipo === 'planilla').sort((a, b) => b.fecha.localeCompare(a.fecha));
+  return `<div class="actions"><button class="btn pri" data-act="empNuevo">Nuevo empleado</button><button class="btn" data-act="planTasas">Porcentajes</button><button class="btn" data-act="planReg">Registrar planilla de un mes</button></div>
+  <p class="note small" style="margin:0">Los porcentajes de seguro social, seguro educativo y riesgos profesionales son editables y vienen con valores de referencia. Confírmalos con tu contador o la CSS antes de usarlos. No calcula retención de renta del empleado.</p>
+  ${tableHTML([['Empleado'], ['Cédula'], ['Salario mensual', 'n'], ['']], E.map(e => `<tr><td>${esc(e.nombre)}</td><td>${esc(e.cedula || '')}</td><td class="n">${money(e.salario)}</td><td class="acts"><button class="btn sm" data-act="empEdit" data-id="${e.id}">Editar</button><button class="btn sm bad" data-act="empDel" data-id="${e.id}">Quitar</button></td></tr>`), 'Todavía no hay empleados.')}
+  ${E.length ? `<div class="card"><h2 style="margin-bottom:6px">Planilla mensual estimada</h2><table style="min-width:0"><tbody>${anRow('Salarios brutos', br)}${anRow('Descuento al empleado (' + r2(T.ssEmp + T.seEmp) + ' %)', -emp)}${anRow('Neto a pagar a empleados', r2(br - emp), 1)}${anRow('Cargas patronales (' + r2(T.ssPat + T.sePat + T.rp) + ' %)', pat)}${anRow('Provisión décimo tercer mes (1/12)', dec)}${anRow('Costo total para la empresa', r2(br + pat + dec), 1)}</tbody></table></div>` : ''}
+  ${hechas.length ? `<h3>Planillas registradas</h3>${tableHTML([['Mes'], ['Concepto'], ['Total', 'n']], hechas.map(a => `<tr><td>${esc(a.planillaMes)}</td><td>${esc(a.concepto)}</td><td class="n">${money(a.lineas.reduce((s, l) => s + l.d, 0))}</td></tr>`), '')}` : ''}`;
+};
+CTA2.provs = () => {
+  const t = today(), G = {}; const add = (n, doc, f, tot, kind) => { const o = G[n] || (G[n] = { n, items: [] }); o.items.push({ doc, f, tot, kind }); };
+  vals('compras').filter(c => c.estadoPago === 'pendiente' && !c.anulada).forEach(c => add(c.prov.nombre, c.numero, c.fecha, c.total, 'Compra'));
+  vals('recibidas').filter(c => c.estadoPago === 'pendiente' && !c.anulada).forEach(c => add(c.proveedor, c.numero, c.fecha, c.total, 'Factura recibida'));
+  const dias = f => Math.round((new Date(t) - new Date(f)) / 864e5), B = (o, a, b) => r2(o.items.filter(x => dias(x.f) >= a && dias(x.f) <= b).reduce((s, x) => s + x.tot, 0));
+  const L = Object.values(G).sort((a, b) => b.items.reduce((s, x) => s + x.tot, 0) - a.items.reduce((s, x) => s + x.tot, 0));
+  S.csv = [['Proveedor', 'Documento', 'Tipo', 'Fecha', 'Días', 'Monto'], ...L.flatMap(o => o.items.map(x => [o.n, x.doc, x.kind, x.f, dias(x.f), x.tot]))]; S.csvName = 'por-pagar-por-proveedor';
+  const rows = L.map(o => `<tr><td><b>${esc(o.n)}</b><div class="muted small">${o.items.length} documento(s)</div></td><td class="n">${money(B(o, 0, 30))}</td><td class="n">${money(B(o, 31, 60))}</td><td class="n">${money(B(o, 61, 9999))}</td><td class="n"><b>${money(r2(o.items.reduce((s, x) => s + x.tot, 0)))}</b></td></tr>`);
+  const tot = r2(L.reduce((s, o) => s + o.items.reduce((a, x) => a + x.tot, 0), 0));
+  return `<div class="actions"><button class="btn" data-act="csv">Estado de cuenta (CSV)</button></div><p class="muted small" style="margin:0">Lo que debes a cada proveedor, por antigüedad. Total por pagar: <b>${money(tot)}</b>. Para pagar, entra a “Por cobrar y por pagar”.</p>${tableHTML([['Proveedor'], ['0–30 días', 'n'], ['31–60 días', 'n'], ['Más de 60', 'n'], ['Total', 'n']], rows, 'No debes nada a proveedores.')}`;
+};
+CTA2.plan = () => {
+  const ex = (Store.col('settings').cuentas || {}).extra || {};
+  return `<div class="actions">${isAdmin() ? '<button class="btn pri" data-act="ctaNueva">Nueva cuenta</button>' : ''}</div><p class="muted small" style="margin:0">Las cuentas nuevas aparecen en los asientos manuales y en los balances. Las del sistema se pueden renombrar, no borrar.</p>${tableHTML([['Código'], ['Nombre'], ['Tipo'], ['']], Object.keys(ACC).map(c => `<tr><td>${c}</td><td>${esc(ACC[c][0])}${ex[c] ? ' ' + badge('Tuya', '') : ''}</td><td>${TACC[ACC[c][1]]}</td><td class="acts">${isAdmin() ? `<button class="btn sm" data-act="ctaRen" data-c="${c}">Renombrar</button>` : ''}</td></tr>`), '')}`;
+};
+CTA2.bitacora = () => {
+  const L = (Store.col('settings').bitacora || {}).lista || [], NM = { facturas: 'Factura', notas: 'Nota de crédito', compras: 'Compra', recibidas: 'Factura recibida', caja: 'Caja menuda', asientos: 'Asiento' }, AC = { crear: 'Creó', editar: 'Editó', anular: 'Anuló', eliminar: 'Eliminó' };
+  const fh = ts => new Date(ts - 5 * 3600e3).toISOString().slice(0, 16).replace('T', ' ');
+  S.csv = [['Fecha y hora', 'Usuario', 'Acción', 'Documento', 'Número'], ...L.map(x => [fh(x.ts), x.u, AC[x.a], NM[x.c], x.n])]; S.csvName = 'bitacora-contable';
+  return `<div class="actions"><button class="btn" data-act="csv">Descargar CSV</button></div><p class="muted small" style="margin:0">Quién creó, editó, anuló o eliminó facturas, notas, compras, gastos y asientos. Se guardan los últimos ${800} movimientos, desde que existe esta bitácora.</p>${tableHTML([['Fecha y hora'], ['Usuario'], ['Acción'], ['Documento'], ['Número']], L.slice(0, 400).map(x => `<tr><td>${fh(x.ts)}</td><td>${esc(x.u)}</td><td>${x.a === 'eliminar' || x.a === 'anular' ? badge(AC[x.a], 'bad') : AC[x.a]}</td><td>${NM[x.c] || x.c}</td><td>${esc(x.n)}</td></tr>`), 'Todavía no hay movimientos registrados.')}`;
+};
+
 /* ---- Análisis financiero ---- */
 const MESC = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
 const anMes = () => S.anMes || today().slice(0, 7);
@@ -1620,6 +1750,7 @@ function rentaModal() {
   openModal('Informe para la declaración de renta', `<div class="dbar noprint"><button type="button" class="btn pri" data-act="rentaX" data-w="pdf">Descargar PDF</button>${inArtifact ? '' : '<button type="button" class="btn" data-act="print">Imprimir</button>'}</div>${rentaHTML(secs, per.d, per.h)}`, { wide: true, noFooter: true, noFocus: true });
 }
 function asientoModal(pre) {
+  applyCuentas();
   const opts = [['', '— cuenta —'], ...Object.keys(ACC).map(c => [c, accName(c)])];
   const rows = [0, 1, 2, 3, 4, 5].map(i => `<tr><td><select name="c_${i}" id="as_c_${i}" aria-label="Cuenta">${opts.map(([v, t]) => `<option value="${v}">${esc(t)}</option>`).join('')}</select></td><td style="width:120px"><input type="number" step="0.01" min="0" name="d_${i}" id="as_d_${i}" aria-label="Debe"></td><td style="width:120px"><input type="number" step="0.01" min="0" name="h_${i}" id="as_h_${i}" aria-label="Haber"></td></tr>`).join('');
   openModal('Asiento manual', `<div class="grid">${F('Fecha', 'fecha', (pre && pre.fecha) || today(), { type: 'date', req: 1 })}${F('Concepto', 'concepto', (pre && pre.concepto) || '', { req: 1 })}</div><div class="tw"><table style="min-width:520px"><thead><tr><th>Cuenta</th><th class="n">Debe</th><th class="n">Haber</th></tr></thead><tbody>${rows}</tbody></table></div><p class="note small" style="margin:0">Cada asiento debe cuadrar: la suma del debe igual a la suma del haber.</p>`, {
@@ -1659,13 +1790,13 @@ VIEWS.config = () => { const c = cfg();
   <form class="card" id="cfgf" style="display:flex;flex-direction:column;gap:16px"><h2>Nombre del negocio y del programa</h2><div class="grid">${F('Nombre del programa (se ve arriba a la izquierda)', 'sistema', c.sistema, { req: 1 })}${F('Nombre de la empresa (sale en los documentos)', 'empresa', c.empresa, { req: 1 })}</div>
   <h2>Logo</h2><div class="logoset"><div>${logoImg('logo-side', 'Logo actual')}</div><div style="display:flex;flex-direction:column;gap:8px;min-width:0;flex:1"><p class="muted small" style="margin:0">Al elegir una imagen nueva, cambia en todo el programa: inicio, menú, pantalla de entrada y los PDF de facturas, cotizaciones y notas.</p><input type="file" id="logofile" accept="image/*" aria-label="Elegir logo nuevo"><div><button type="button" class="btn" id="logoreset">Restaurar logo original</button></div></div></div>
   <h2>Datos fiscales y de contacto</h2><div class="grid">${F('RUC', 'ruc', c.ruc)}${F('DV', 'dv', c.dv)}${F('Teléfono', 'telefono', c.telefono)}${F('Correo', 'email', c.email, { type: 'email' })}${F('Dirección', 'direccion', c.direccion, { cls: 'wide' })}${F('Texto al pie de los documentos', 'pie', c.pie, { cls: 'wide' })}</div>
-  <h2>Reglas</h2><div class="grid">${F('ITBMS general (%) — por defecto 7', 'itbms', c.itbms, { type: 'number', step: '0.01', min: 0, attr: 'max="100"' })}${F('Fondo inicial de caja menuda', 'fondoCaja', c.fondoCaja, { type: 'number', step: '0.01', min: 0 })}${F('Permitir vender sin existencia (stock negativo)', 'stockNegativo', c.stockNegativo, { type: 'check' })}${F('Contar la venta como ingreso solo cuando la factura está cobrada', 'ingresoAlCobrar', c.ingresoAlCobrar !== false, { type: 'check' })}</div>
+  <h2>Reglas</h2><div class="grid">${F('ITBMS general (%) — por defecto 7', 'itbms', c.itbms, { type: 'number', step: '0.01', min: 0, attr: 'max="100"' })}${F('Fondo inicial de caja menuda', 'fondoCaja', c.fondoCaja, { type: 'number', step: '0.01', min: 0 })}${F('Permitir vender sin existencia (stock negativo)', 'stockNegativo', c.stockNegativo, { type: 'check' })}${F('Gastos generales a repartir en cada orden (% de la venta). Sugerido: ' + gastoGenSug() + ' %', 'gastoGenPct', c.gastoGenPct || '', { type: 'number', step: '0.1', min: 0 })}${F('Contar la venta como ingreso solo cuando la factura está cobrada', 'ingresoAlCobrar', c.ingresoAlCobrar !== false, { type: 'check' })}</div>
   <h2>Prefijos de numeración</h2><p class="muted small" style="margin:-8px 0 0">El número siguiente sigue la secuencia guardada. Cambiar un prefijo solo afecta a los documentos nuevos.</p><div class="grid">${F('Facturas', 'pFac', c.pFac)}${F('Cotizaciones', 'pCot', c.pCot)}${F('Notas de crédito', 'pNc', c.pNc)}${F('Compras', 'pCom', c.pCom)}${F('Vales de caja', 'pCaja', c.pCaja)}</div>
   <h2>Google Drive</h2><p class="muted small" style="margin:-8px 0 0">Cada documento y cada archivo descargado se guarda también en su carpeta de Drive. Pega el ID de la carpeta (la parte final de su enlace en Drive).</p><div class="grid">${F('Carpeta «prixma ordenes de trabajo»', 'driveOrdenes', c.driveOrdenes)}${F('Carpeta «prixma ordenes vencidas» (más de 15 días)', 'driveOrdVencidas', c.driveOrdVencidas)}${F('Carpeta «prixma facturas» (facturas y notas de crédito)', 'driveFacturas', c.driveFacturas)}${F('Carpeta «prixma cotización»', 'driveCotizaciones', c.driveCotizaciones)}${F('Carpeta de notas de crédito', 'driveNotas', c.driveNotas)}${F('Carpeta del control de inventario', 'driveInventario', c.driveInventario)}${F('Carpeta de compras', 'driveCompras', c.driveCompras)}${F('Carpeta de caja menuda', 'driveCaja', c.driveCaja)}${F('Carpeta de contabilidad', 'driveContabilidad', c.driveContabilidad)}${F('Carpeta de facturas recibidas (fotos)', 'driveRecibidas', c.driveRecibidas)}${F('Carpeta de clientes', 'driveClientes', c.driveClientes)}${F('Carpeta de respaldos', 'driveRespaldos', c.driveRespaldos)}${F('Guardar en Drive automáticamente (facturas: solo cuando quedan cobradas)', 'driveAuto', c.driveAuto, { type: 'check' })}</div><div><button class="btn pri" type="submit">Guardar cambios</button></div></form>`; };
 AFTER.config = () => {
   $('#logofile').addEventListener('change', async e => { const f = e.target.files[0]; if (!f) return; try { const im = await imgToJpeg(f, 640, .88); await Store.put('settings', 'main', Object.assign({}, Store.col('settings').main || {}, { logo: im.u, logoR: im.r })); toast('Logo actualizado en todo el programa'); } catch (er) { toast(er.message, 'bad'); } });
   $('#logoreset').addEventListener('click', async () => { try { await Store.put('settings', 'main', Object.assign({}, Store.col('settings').main || {}, { logo: '', logoR: 0 })); toast('Logo original restaurado'); } catch (er) { toast(er.message, 'bad'); } });
-  $('#cfgf').addEventListener('submit', async e => { e.preventDefault(); const f = e.target; const d = Object.fromEntries(new FormData(f)); d.stockNegativo = f.querySelector('[name=stockNegativo]').checked; d.ingresoAlCobrar = f.querySelector('[name=ingresoAlCobrar]').checked; d.driveAuto = f.querySelector('[name=driveAuto]').checked; d.itbms = num(d.itbms); d.fondoCaja = num(d.fondoCaja); try { await Store.put('settings', 'main', Object.assign({}, Store.col('settings').main || {}, d)); toast('Configuración guardada'); } catch (er) { toast(er.message, 'bad'); } }); };
+  $('#cfgf').addEventListener('submit', async e => { e.preventDefault(); const f = e.target; const d = Object.fromEntries(new FormData(f)); d.stockNegativo = f.querySelector('[name=stockNegativo]').checked; d.ingresoAlCobrar = f.querySelector('[name=ingresoAlCobrar]').checked; d.driveAuto = f.querySelector('[name=driveAuto]').checked; d.itbms = num(d.itbms); d.fondoCaja = num(d.fondoCaja); d.gastoGenPct = num(d.gastoGenPct); try { await Store.put('settings', 'main', Object.assign({}, Store.col('settings').main || {}, d)); toast('Configuración guardada'); } catch (er) { toast(er.message, 'bad'); } }); };
 
 /* ---- Respaldo ---- */
 VIEWS.respaldo = () => { const n = COLS.filter(c => c !== 'counters' && c !== 'locks').map(c => [c, Object.keys(Store.col(c)).length]);
@@ -1795,6 +1926,59 @@ Object.assign(A, {
 });
 function cotAFactura(id) { const q = Store.col('cotizaciones')[id]; if (!q) return; if (q.estado === 'facturada') return toast('Esta cotización ya fue facturada.', 'bad'); closeModalSilent(); S.editor = { kind: 'factura', doc: newDoc('factura', { ...descBase(num(q.descPct)), clienteId: q.clienteId, lineas: cl(q.lineas), notas: q.notas, atencion: q.atencion || '', descripcion: q.descripcion || '', cotizacionId: id, estadoFac: 'porcobrar' }) }; S.view = 'facturas'; S.stale = false; render(); window.scrollTo(0, 0); }
 function closeModalSilent() { $('#modal-root').innerHTML = ''; S.modal = null; }
+const mesesOpts = n => { const o = [], d = new Date(); d.setUTCDate(1); for (let i = 0; i < n; i++) { const m = d.toISOString().slice(0, 7); o.push([m, mesLbl(m)]); d.setUTCMonth(d.getUTCMonth() - 1); } return o; };
+async function asientoNuevo(o) { const n = await Store.nextNum('ASI'); const id = uid(); await Store.put('asientos', id, Object.assign({ numero: 'AS-' + pad(n, 4), ts: Date.now(), usuario: S.user.usuario }, o)); return id; }
+Object.assign(A, {
+  impRet: t => { const m = t.dataset.m, r = Store.col('settings').retenciones || {}; openModal('ITBMS retenido · ' + mesLbl(m), `<div class="grid">${F('Monto que te retuvieron tus clientes este mes', 'monto', r[m] || '', { type: 'number', step: '0.01', min: 0 })}</div><p class="note small" style="margin:0">Son los comprobantes de retención que te entregan los clientes que actúan como agentes de retención.</p>`, { onSave: async d => { await setDoc('retenciones', o => { o[m] = r2(num(d.monto)); }); toast('Retención guardada'); } }); },
+  impTasa: () => openModal('Tasa para la renta estimada', `<div class="grid">${F('Tasa (%)', 'tasa', (Store.col('settings').impuestos || {}).isrTasa || '', { type: 'number', step: '0.01', min: 0, attr: 'max="100"' })}</div><p class="note small" style="margin:0">Usa la que te indique tu contador.</p>`, { onSave: async d => { await setDoc('impuestos', o => { o.isrTasa = num(d.tasa); }); toast('Tasa guardada'); } }),
+  aperturaNueva: () => {
+    const AC_ = ['1101', '1102', '1201', '1301', '1401'], PC_ = ['2101', '2201', '2301'];
+    openModal('Saldos iniciales', `<div class="grid">${F('Fecha de apertura', 'fecha', today(), { type: 'date', req: 1 })}</div><h3 style="margin:8px 0 4px">Lo que tienes</h3><div class="grid">${AC_.map(c => F(ACC[c][0], 'a' + c, '', { type: 'number', step: '0.01', min: 0 })).join('')}</div><h3 style="margin:8px 0 4px">Lo que debes</h3><div class="grid">${PC_.map(c => F(ACC[c][0], 'p' + c, '', { type: 'number', step: '0.01', min: 0 })).join('')}</div><p class="note small" style="margin:0">La diferencia queda como “Capital y saldos iniciales”. Si ya cargaste inventario inicial o fondo de caja en el programa, no los repitas aquí.</p>`, {
+      onSave: async d => {
+        const L = []; let ta = 0, tp = 0; AC_.forEach(c => { const v = r2(num(d['a' + c])); if (v) { L.push({ c, d: v, h: 0 }); ta += v; } }); PC_.forEach(c => { const v = r2(num(d['p' + c])); if (v) { L.push({ c, d: 0, h: v }); tp += v; } });
+        if (!L.length) throw new Error('Escribe al menos un saldo.'); const df = r2(ta - tp); if (df) L.push(df > 0 ? { c: '3101', d: 0, h: df } : { c: '3101', d: -df, h: 0 });
+        cierreOk(d.fecha); await asientoNuevo({ fecha: d.fecha, concepto: 'Saldos iniciales', lineas: L, tipo: 'apertura' }); toast('Saldos iniciales registrados');
+      }
+    });
+  },
+  cierreAnio: t => {
+    const y = +t.dataset.y, J = journal(), m = accTotals(J, y + '-12-31', y + '-01-01'), L = [];
+    Object.keys(ACC).filter(c => ACC[c][1] === 'I' || ACC[c][1] === 'G').forEach(c => { const b = natBal(c, m[c]); if (!b) return; if (ACC[c][1] === 'I') L.push(b > 0 ? { c, d: b, h: 0 } : { c, d: 0, h: -b }); else L.push(b > 0 ? { c, d: 0, h: b } : { c, d: -b, h: 0 }); });
+    const df = r2(L.reduce((s, l) => s + l.d - l.h, 0)); if (df) L.push(df > 0 ? { c: '3103', d: 0, h: df } : { c: '3103', d: -df, h: 0 });
+    if (!L.length) return toast('No hay movimientos en ' + y + ' para cerrar.', 'bad');
+    openModal('Cerrar el año ' + y, `<p style="margin:0">Se cierran los ingresos y gastos de ${y} y la ${df > 0 ? 'utilidad' : 'pérdida'} de <b>${money(Math.abs(df))}</b> pasa a patrimonio. Para deshacerlo, usa “Reabrir”.</p>`, { saveText: 'Cerrar el año', onSave: async () => { S.noGuard = true; try { await asientoNuevo({ fecha: y + '-12-31', concepto: 'Cierre del año ' + y, lineas: L, tipo: 'cierre', anio: y }); } finally { S.noGuard = false; } toast('Año ' + y + ' cerrado'); } });
+  },
+  actNuevo: () => openModal('Nuevo activo fijo', `<div class="grid">${F('Nombre', 'nombre', '', { req: 1, cls: 'wide' })}${F('Fecha de compra', 'fecha', today(), { type: 'date', req: 1 })}${F('Costo', 'costo', '', { type: 'number', step: '0.01', min: 0, req: 1 })}${F('Vida útil (meses)', 'vida', '60', { type: 'number', step: '1', min: 1, req: 1 })}${F('Valor de rescate', 'residual', '0', { type: 'number', step: '0.01', min: 0 })}${F('Cómo se pagó', 'origen', 'gasto', { type: 'select', opts: [['gasto', 'Ya lo registré como compra o gasto'], ['banco', 'Lo pago ahora desde bancos']] })}</div>`, {
+    onSave: async d => { const costo = r2(num(d.costo)), vida = Math.round(num(d.vida)), res = r2(num(d.residual)); if (costo <= 0 || vida < 1 || res >= costo) throw new Error('Revisa costo, vida útil y valor de rescate.'); cierreOk(d.fecha); await setDoc('activos', o => { o.lista = (o.lista || []).concat([{ id: uid(), ts: Date.now(), nombre: d.nombre.trim(), fecha: d.fecha, costo, vida, residual: res, origen: d.origen }]); }); toast('Activo registrado'); }
+  }),
+  actDel: t => { const a = activos().find(x => x.id === t.dataset.id); if (!a) return; openModal('Eliminar activo', `<p style="margin:0">${esc(a.nombre)}. Desaparecen su compra y su depreciación de los libros.</p>`, { saveText: 'Eliminar', onSave: async () => { await setDoc('activos', o => { o.lista = (o.lista || []).filter(x => x.id !== a.id); }); toast('Activo eliminado'); } }); },
+  empNuevo: () => A.empEdit({ dataset: {} }),
+  empEdit: t => { const id = t.dataset.id, e = id ? ((Store.col('settings').planilla || {}).empleados || []).find(x => x.id === id) || {} : {}; openModal(id ? 'Editar empleado' : 'Nuevo empleado', `<div class="grid">${F('Nombre', 'nombre', e.nombre, { req: 1 })}${F('Cédula', 'cedula', e.cedula)}${F('Salario mensual', 'salario', e.salario, { type: 'number', step: '0.01', min: 0, req: 1 })}</div>`, { onSave: async d => { await setDoc('planilla', o => { o.empleados = (o.empleados || []).filter(x => x.id !== id).concat([{ id: id || uid(), nombre: d.nombre.trim(), cedula: d.cedula.trim(), salario: r2(num(d.salario)) }]); }); toast('Empleado guardado'); } }); },
+  empDel: t => setDoc('planilla', o => { o.empleados = (o.empleados || []).filter(x => x.id !== t.dataset.id); }).then(() => toast('Empleado quitado')),
+  planTasas: () => { const T = planCfg(); openModal('Porcentajes de planilla', `<div class="grid">${F('Seguro social del empleado (%)', 'ssEmp', T.ssEmp, { type: 'number', step: '0.01', min: 0 })}${F('Seguro educativo del empleado (%)', 'seEmp', T.seEmp, { type: 'number', step: '0.01', min: 0 })}${F('Seguro social patronal (%)', 'ssPat', T.ssPat, { type: 'number', step: '0.01', min: 0 })}${F('Seguro educativo patronal (%)', 'sePat', T.sePat, { type: 'number', step: '0.01', min: 0 })}${F('Riesgos profesionales (%)', 'rp', T.rp, { type: 'number', step: '0.01', min: 0 })}</div><p class="note small" style="margin:0">Confirma estos valores con tu contador o la CSS.</p>`, { onSave: async d => { await setDoc('planilla', o => { o.tasas = { ssEmp: num(d.ssEmp), seEmp: num(d.seEmp), ssPat: num(d.ssPat), sePat: num(d.sePat), rp: num(d.rp) }; }); toast('Porcentajes guardados'); } }); },
+  planReg: () => {
+    const E = (Store.col('settings').planilla || {}).empleados || []; if (!E.length) return toast('Primero agrega empleados.', 'bad');
+    openModal('Registrar planilla', `<div class="grid">${F('Mes', 'mes', mesesOpts(12)[1][0], { type: 'select', opts: mesesOpts(12) })}</div><p class="note small" style="margin:0">Crea el asiento del mes: salarios, cargas patronales, décimo tercer mes y lo que sale de bancos. El pago de las cargas a la CSS lo registras luego como asiento manual.</p>`, {
+      onSave: async d => {
+        if (vals('asientos').some(a => a.tipo === 'planilla' && a.planillaMes === d.mes)) throw new Error('Ya registraste la planilla de ' + mesLbl(d.mes) + '.');
+        const T = planCfg(), br = r2(E.reduce((s, e) => s + num(e.salario), 0)), emp = r2(br * (T.ssEmp + T.seEmp) / 100), pat = r2(br * (T.ssPat + T.sePat + T.rp) / 100), dec = r2(br / 12);
+        const L = [{ c: '6102', d: br, h: 0 }, { c: '6107', d: pat, h: 0 }, { c: '6108', d: dec, h: 0 }, { c: '2102', d: 0, h: r2(emp + pat) }, { c: '2103', d: 0, h: dec }, { c: '1101', d: 0, h: r2(br - emp) }].filter(l => l.d || l.h);
+        const f = lastDay(d.mes.slice(0, 4), d.mes.slice(5, 7)); cierreOk(f); await asientoNuevo({ fecha: f, concepto: 'Planilla ' + mesLbl(d.mes), lineas: L, tipo: 'planilla', planillaMes: d.mes }); toast('Planilla de ' + mesLbl(d.mes) + ' registrada');
+      }
+    });
+  },
+  ctaNueva: () => openModal('Nueva cuenta', `<div class="grid">${F('Código (4 números)', 'cod', '', { req: 1, attr: 'maxlength="4" inputmode="numeric"' })}${F('Nombre', 'nombre', '', { req: 1 })}${F('Tipo', 'tipo', 'G', { type: 'select', opts: Object.entries(TACC).map(([k, v]) => [k, v]) })}</div>`, { onSave: async d => { const c = d.cod.trim(); if (!/^\d{4}$/.test(c)) throw new Error('El código lleva 4 números.'); if (ACC[c]) throw new Error('Ese código ya existe.'); await setDoc('cuentas', o => { o.extra = Object.assign({}, o.extra, { [c]: [d.nombre.trim(), d.tipo] }); }); applyCuentas(); toast('Cuenta creada'); } }),
+  ctaRen: t => { const c = t.dataset.c; openModal('Renombrar ' + c, `<div class="grid">${F('Nombre', 'nombre', ACC[c][0], { req: 1 })}</div>`, { onSave: async d => { const n = d.nombre.trim(); await setDoc('cuentas', o => { if (o.extra && o.extra[c]) o.extra[c] = [n, o.extra[c][1]]; else o.ren = Object.assign({}, o.ren, { [c]: n }); }); applyCuentas(); toast('Cuenta renombrada'); } }); },
+  revAsiento: t => { const a = Store.col('asientos')[t.dataset.id]; if (!a) return; openModal('Reversar ' + a.numero, `<p style="margin:0">Se crea un asiento nuevo con el debe y el haber invertidos, con fecha de hoy. El original se conserva y queda marcado como reversado.</p>`, { saveText: 'Reversar', onSave: async () => { cierreOk(today()); await asientoNuevo({ fecha: today(), concepto: 'Reversa de ' + a.numero + ': ' + a.concepto, lineas: a.lineas.map(l => ({ c: l.c, d: l.h, h: l.d })), tipo: 'reversa', reversaDe: t.dataset.id }); S.noGuard = true; try { const o = cl(a); o.reversado = true; await Store.put('asientos', t.dataset.id, o); } finally { S.noGuard = false; } toast('Asiento reversado'); } }); },
+  compraSoporte: t => { const id = t.dataset.id, c = Store.col('compras')[id]; openModal('Soporte de ' + c.numero, `<label class="f wide"><span>Foto o PDF de la factura del proveedor</span><input type="file" name="arch" id="f_arch" accept="image/*,application/pdf" required></label><p class="note small" style="margin:0">Se guarda en la carpeta de facturas recibidas de Drive.</p>`, {
+    onSave: async d => {
+      const f = d.arch; if (!f || !f.size) throw new Error('Elige un archivo.'); if (!canUp()) throw new Error('Conecta Drive para guardar soportes.');
+      let b64, mime, ext; if (f.type === 'application/pdf') { b64 = toB64(new Uint8Array(await f.arrayBuffer())); mime = 'application/pdf'; ext = 'pdf'; } else { b64 = (await imgToJpeg(f, 1600, .82)).u.split(',')[1]; mime = 'image/jpeg'; ext = 'jpg'; }
+      const r = await driveUpload('driveRecibidas', `${c.numero}-soporte.${ext}`, b64, mime); const o = cl(c); o.soporteId = (r && r.payload && r.payload.id) || ''; o.soporteUrl = (r && r.payload && r.payload.viewUrl) || ''; await Store.put('compras', id, o); toast('Soporte guardado');
+    }
+  }); }
+});
+
 document.addEventListener('click', async e => {
   const t = e.target.closest('[data-act]'); if (!t) return; const fn = A[t.dataset.act]; if (!fn) return;
   { const G = { cotEstadoSet: 'cotizaciones', cotRenovar: 'cotizaciones', cotEliminar: 'cotizaciones', cotFacturar: 'cotizaciones', markPaid: 'facturas', abono: 'facturas', setEtapa: 'facturas', delFac: 'facturas', delNc: 'notas' }; if (G[t.dataset.act] && t.dataset.id && busyDoc(G[t.dataset.act], t.dataset.id)) return; }
@@ -1807,6 +1991,8 @@ function onField(e) {
   if (t.dataset && t.dataset.hold) { S.holdRender = true; return; }
   if (t.id === 'concFile' && e.type === 'change') { const f = t.files && t.files[0]; t.value = ''; concCargar(f).catch(er => toast(er.message || 'No se pudo cargar el extracto', 'bad')); return; }
   if (t.dataset && t.dataset.chg === 'anMes' && e.type === 'change') { if (/^\d{4}-\d{2}$/.test(t.value)) { S.anMes = t.value; S.holdRender = false; render(); } return; }
+  if (t.id === 'cmpSel' && e.type === 'change') { S.cmp = t.value; S.holdRender = false; render(); return; }
+  if (t.id === 'impYSel' && e.type === 'change') { S.impY = t.value; S.holdRender = false; render(); return; }
   if (t.dataset && t.dataset.chg === 'anAnio' && e.type === 'change') { S.anAnio = t.value; S.holdRender = false; render(); return; }
   if (t.dataset && t.dataset.k && S.editor) return edSet(t, e);
   if (t.id === 'q') { S.q[S.view + ':' + curTab(S.view, '')] = t.value; S.lim = 0; clearTimeout(S.qT); S.qT = setTimeout(() => { const l = $('#list'); if (l && LISTS[S.view]) l.innerHTML = LISTS[S.view](); }, 160); return; }
