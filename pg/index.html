@@ -1,4 +1,4 @@
-<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"></head><body>
+<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#000000"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-180.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Prixma Art"><meta name="apple-mobile-web-app-status-bar-style" content="black"><script>if('serviceWorker' in navigator&&location.protocol==='https:'){addEventListener('load',function(){navigator.serviceWorker.register('sw.js').catch(function(){})})}</script></head><body>
 <title>Prixma Art</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <meta name="claude:search" content="Sistema de gestión para un negocio pequeño en Panamá: facturas, cotizaciones, notas de crédito, clientes con cédula y RUC, inventario, compras de insumos, caja menuda y resumen contable con ITBMS. Tiene inicio de sesión con usuarios y roles, respaldo e importación de datos. Diseño sobrio con barra lateral oscura y acento violeta.">
@@ -264,7 +264,7 @@ const DEF = { empresa: 'Prixma Art', sistema: 'Prixma Art', ruc: '', dv: '', dir
 const cfg = () => Object.assign({}, DEF, Store.col('settings').main || {});
 const ROLES = { admin: 'Administrador', contador: 'Contabilidad', vendedor: 'Ventas', colaborador: 'Colaborador (solo órdenes de trabajo)' };
 const ACCESS = {
-  inicio: ['admin', 'contador', 'vendedor', 'colaborador'], ordenes: ['colaborador'], resumen: ['admin', 'contador', 'vendedor'], facturas: ['admin', 'contador', 'vendedor'], cotizaciones: ['admin', 'contador', 'vendedor'],
+  inicio: ['admin', 'contador', 'vendedor', 'colaborador'], ordenes: ['colaborador'], resumen: ['admin', 'contador', 'vendedor'], ventas: ['admin', 'contador', 'vendedor'], facturas: ['admin', 'contador', 'vendedor'], cotizaciones: ['admin', 'contador', 'vendedor'],
   notas: ['admin', 'contador'], clientes: ['admin', 'contador', 'vendedor'], inventario: ['admin', 'contador', 'vendedor'],
   compras: ['admin', 'contador'], caja: ['admin', 'contador'], contabilidad: ['admin', 'contador'], analisis: ['admin', 'contador'],
   usuarios: ['admin'], config: ['admin'], respaldo: ['admin']
@@ -288,7 +288,10 @@ async function mkUser(d) {
 const LOCK_KEY = 'prixma_fail';
 const lockGet = () => { try { return JSON.parse(localStorage.getItem(LOCK_KEY)) || { n: 0, until: 0 }; } catch (e) { return { n: 0, until: 0 }; } };
 const lockSet = o => { try { localStorage.setItem(LOCK_KEY, JSON.stringify(o)); } catch (e) { } };
-async function doLogin(usuario, pw) {
+const KEEP_DIAS = 30;
+const keepGet = () => { try { const k = JSON.parse(localStorage.getItem('prixma_keep') || 'null'); return k && k.id && Date.now() - k.ts < KEEP_DIAS * 864e5 ? k : null; } catch (e) { return null; } };
+const keepSet = k => { try { k ? localStorage.setItem('prixma_keep', JSON.stringify(k)) : localStorage.removeItem('prixma_keep'); } catch (e) { } };
+async function doLogin(usuario, pw, keep) {
   const lk = lockGet(); if (lk.until > Date.now()) throw new Error(`Demasiados intentos fallidos. Espera ${Math.ceil((lk.until - Date.now()) / 60000)} minuto(s) e intenta de nuevo.`);
   const bad = () => { const n = lockGet().n + 1; lockSet(n >= 5 ? { n: 0, until: Date.now() + 5 * 60000 } : { n, until: 0 }); return new Error(n >= 5 ? 'Demasiados intentos fallidos. Espera 5 minutos e intenta de nuevo.' : 'Usuario o contraseña incorrectos.'); };
   const e = Object.entries(Store.col('users')).find(([, x]) => x.usuario === usuario.trim().toLowerCase());
@@ -300,13 +303,14 @@ async function doLogin(usuario, pw) {
   if (!x.activo) throw new Error('Este usuario está desactivado. Habla con el administrador.');
   S.user = { id, usuario: x.usuario, nombre: x.nombre, rol: x.rol };
   try { sessionStorage.setItem('prixma_sess', id); } catch (e2) { }
+  keepSet(keep ? { id, ts: Date.now(), h: String(x.hash).slice(0, 16) } : null);
   S.view = 'inicio'; S.tab = {}; S.q = {};
 }
 S.lastAct = Date.now();
 ['click', 'keydown', 'input', 'touchstart'].forEach(ev => document.addEventListener(ev, () => { S.lastAct = Date.now(); }, true));
-function idleCheck() { const m = num(cfg().minutosInactividad); if (!S.user || !(m > 0)) return false; if (Date.now() - S.lastAct > m * 60000) { logout(); setTimeout(() => toast(`Se cerró tu sesión por ${m} minutos sin actividad.`), 100); return true; } return false; }
+function idleCheck() { const m = num(cfg().minutosInactividad); if (!S.user || !(m > 0) || keepGet()) return false; if (Date.now() - S.lastAct > m * 60000) { logout(); setTimeout(() => toast(`Se cerró tu sesión por ${m} minutos sin actividad.`), 100); return true; } return false; }
 setInterval(idleCheck, 30000);
-function logout() { S.user = null; S.editor = null; try { sessionStorage.removeItem('prixma_sess'); } catch (e) { } S.drawn = ''; render(); }
+function logout() { S.user = null; S.editor = null; keepSet(null); try { sessionStorage.removeItem('prixma_sess'); } catch (e) { } S.drawn = ''; render(); }
 
 /* ============ interfaz base ============ */
 function toast(msg, kind) {
@@ -353,10 +357,11 @@ function authHTML(first) {
   ${first ? `<p class="muted small" style="margin:0">Esta cuenta podrá crear más usuarios, cambiar el nombre del sistema y hacer respaldos.</p>${F('Nombre completo', 'nombre', '', { req: 1 })}` : ''}
   ${F('Usuario', 'usuario', '', { req: 1, attr: 'autocomplete="username" autocapitalize="none"' })}
   ${F('Contraseña', 'password', '', { req: 1, type: 'password', attr: `autocomplete="${first ? 'new-password' : 'current-password'}"` })}
-  ${first ? F('Repetir contraseña', 'password2', '', { req: 1, type: 'password', attr: 'autocomplete="new-password"' }) : ''}
+  ${first ? F('Repetir contraseña', 'password2', '', { req: 1, type: 'password', attr: 'autocomplete="new-password"' }) : F('Mantener sesión iniciada en este dispositivo (30 días). Úsalo solo en tu equipo o celular personal.', 'recordar', true, { type: 'check' })}
   <p class="err" id="aerr" style="margin:0" hidden></p><button class="btn pri" type="submit">${first ? 'Crear y entrar' : 'Entrar'}</button></form></div>`;
 }
 function bindAuth(first) {
+  if (!first && window.PasswordCredential && navigator.credentials) { navigator.credentials.get({ password: true, mediation: 'optional' }).then(c => { const u = $('#authf [name=usuario]'), p = $('#authf [name=password]'); if (c && u && p && !u.value) { u.value = c.id; p.value = c.password; } }).catch(() => { }); }
   $('#authf').addEventListener('submit', async e => {
     e.preventDefault(); const f = e.target; const d = Object.fromEntries(new FormData(f)); const er = $('#aerr'); const b = f.querySelector('button'); b.disabled = true; er.hidden = true;
     try {
@@ -367,13 +372,15 @@ function bindAuth(first) {
         const u = await mkUser({ nombre: d.nombre, usuario: d.usuario, password: d.password, rol: 'admin' });
         await Store.put('users', uid(), u);
       }
-      await doLogin(d.usuario, d.password); S.drawn = ''; render();
+      await doLogin(d.usuario, d.password, !!d.recordar);
+      if (d.recordar && window.PasswordCredential && navigator.credentials) { try { await navigator.credentials.store(new PasswordCredential({ id: d.usuario, password: d.password })); } catch (e3) { } }
+      S.drawn = ''; render();
     } catch (err) { er.textContent = err.message; er.hidden = false; b.disabled = false; }
   });
 }
 
 /* ============ cascarón ============ */
-const NAV = [['Ventas', [['inicio', 'Inicio'], ['resumen', 'Resumen'], ['facturas', 'Facturas'], ['cotizaciones', 'Cotizaciones'], ['notas', 'Notas de crédito'], ['clientes', 'Clientes']]],
+const NAV = [['Ventas', [['inicio', 'Inicio'], ['resumen', 'Resumen'], ['ventas', 'Reporte de ventas'], ['facturas', 'Facturas'], ['cotizaciones', 'Cotizaciones'], ['notas', 'Notas de crédito'], ['clientes', 'Clientes']]],
 ['Inventario', [['inventario', 'Inventario'], ['compras', 'Compras e insumos']]],
 ['Finanzas', [['caja', 'Caja menuda'], ['contabilidad', 'Contabilidad'], ['analisis', 'Análisis financiero']]],
 ['Producción', [['ordenes', 'Órdenes de trabajo']]],
@@ -407,6 +414,7 @@ function render() {
   if (S.user) { const u = Store.col('users')[S.user.id]; if (!u || !u.activo) { S.user = null; } else { S.user.rol = u.rol; S.user.nombre = u.nombre; } }
   if (!S.user) {
     try { const sid = sessionStorage.getItem('prixma_sess'); const u = sid && Store.col('users')[sid]; if (u && u.activo) S.user = { id: sid, usuario: u.usuario, nombre: u.nombre, rol: u.rol }; } catch (e) { }
+    if (!S.user) { const k = keepGet(), u = k && Store.col('users')[k.id]; if (u && u.activo && String(u.hash).slice(0, 16) === k.h) { S.user = { id: k.id, usuario: u.usuario, nombre: u.nombre, rol: u.rol }; try { sessionStorage.setItem('prixma_sess', k.id); } catch (e) { } S.lastAct = Date.now(); } else if (k) keepSet(null); }
   }
   if (!S.user) {
     const first = Object.keys(Store.col('users')).length === 0; const key = first ? 'setup' : 'login';
@@ -419,7 +427,7 @@ function render() {
   if (S.view === 'inicio') { root.innerHTML = VIEWS.inicio(); S.drawn = 'app'; setTimeout(autoBackup, 1500); setTimeout(moverVencidas, 3500); return; }
   root.innerHTML = `<div class="app"><aside class="side"><div style="display:flex;flex-direction:column;gap:8px">${logoImg('logo-side')}<div class="brand" style="padding:0 4px"><div><b>${esc(c.sistema)}</b><small>${esc(c.empresa)}</small></div></div></div>
   <nav class="nav" aria-label="Secciones">${nav}</nav>
-  <div class="who"><div><b>${esc(S.user.nombre)}</b>${ROLES[S.user.rol]}</div><div class="row"><button type="button" data-act="myPw">Contraseña</button><button type="button" data-act="logout">Salir</button></div>
+  <div class="who"><div><b>${esc(S.user.nombre)}</b>${ROLES[S.user.rol]}</div><div class="row"><button type="button" data-act="myPw">Contraseña</button>${instBtn('')}<button type="button" data-act="logout">Salir</button></div>
   <span class="net ${Store.db ? '' : 'loc'}">${Store.db ? 'En línea · compartido' : 'Local · solo este equipo'}</span>${S.noPersist ? '<span class="small" style="color:var(--p2)">No se puede guardar en este navegador.</span>' : ''}${S.slow ? '<span class="small" style="color:var(--p2)">Conexión lenta: los datos pueden estar desactualizados.</span>' : ''}</div></aside>
   <main class="main" id="main">${VIEWS[S.view]()}</main></div>`;
   S.drawn = 'app';
@@ -684,16 +692,22 @@ function procModal(id) {
 const FASES = [['diseno', 'Diseño'], ['aprobacion', 'Aprobación'], ['confeccion', 'Confección'], ['listo', 'Listo para entrega y facturación']];
 const faseTxt = k => (FASES.find(f => f[0] === k) || FASES[0])[1];
 const faseBadge = o => { const k = o.fase || 'diseno'; return badge(faseTxt(k), k === 'listo' ? 'good' : 'warn'); };
+const waNum = t => { let d = String(t || '').replace(/\D/g, ''); if (d.startsWith('00')) d = d.slice(2); if (d.length <= 8) d = '507' + d; return d; };
+function abrirEnlace(url) { let w = null; try { w = window.open(url, '_blank'); if (w) w.opener = null; } catch (e) { } return !!w; }
 function avisoCliModal(id) {
   const q = Store.col('cotizaciones')[id]; if (!q) return; const cli = q.clienteId && Store.col('clientes')[q.clienteId], c = cfg();
+  const mail = (cli && cli.email) || '', tel = (cli && cli.telefono) || '', via0 = mail || !tel ? 'correo' : 'whatsapp';
   const msg = `Estimado(a) ${q.cli.nombre}:\n\nLe informamos que su pedido ${q.numero}${q.descripcion ? ' (' + q.descripcion + ')' : ''} ya está listo para entrega.\n\n${c.direccion ? 'Puede retirarlo en ' + c.direccion + '.\n\n' : ''}${c.pie || 'Gracias por su preferencia.'}\n\n${c.empresa}${c.telefono ? '\nTel. ' + c.telefono : ''}`;
-  openModal(`Avisar al cliente · ${q.numero}`, `<div class="grid">${F('Para', 'to', (cli && cli.email) || '', { req: 1, cls: 'wide' })}${F('Asunto', 'subject', `Su pedido ${q.numero} está listo - ${c.empresa}`, { req: 1, cls: 'wide' })}${F('Mensaje', 'msg', msg, { type: 'textarea', cls: 'wide' })}</div><p class="note small" style="margin:0">Se abre Gmail con el mensaje ya escrito; tú solo lo revisas y le das Enviar.</p>`, {
-    saveText: 'Abrir en Gmail', onSave: async f => {
-      const to = f.to.split(/[,;\s]+/).map(x => x.trim()).filter(Boolean); if (!to.length || to.some(x => !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x))) throw new Error('Revisa el correo del cliente.');
-      const url = 'https://mail.google.com/mail/?view=cm&fs=1&to=' + encodeURIComponent(to.join(',')) + '&su=' + encodeURIComponent(f.subject) + '&body=' + encodeURIComponent(f.msg);
-      let w = null; try { w = window.open(url, '_blank', 'noopener'); } catch (e) { }
-      if (!w) { try { await navigator.clipboard.writeText(f.msg); toast('No se pudo abrir Gmail aquí. El mensaje quedó copiado.', 'bad'); } catch (e) { toast('No se pudo abrir Gmail desde esta pantalla.', 'bad'); } }
-      const o = cl(Store.col('cotizaciones')[id]); o.avisos = (o.avisos || []).concat([{ para: to.join(', '), fecha: today(), por: S.user.usuario }]); await Store.put('cotizaciones', id, o);
+  openModal(`Avisar al cliente · ${q.numero}`, `<div class="grid">${F('Enviar por', 'via', via0, { type: 'select', opts: [['correo', 'Correo (Gmail)'], ['whatsapp', 'WhatsApp']], cls: 'wide' })}<div class="wide" id="av_mail" style="display:contents">${F('Correo del cliente', 'to', mail, { cls: 'wide', type: 'text' })}${F('Asunto', 'subject', `Su pedido ${q.numero} está listo - ${c.empresa}`, { cls: 'wide' })}</div><div class="wide" id="av_wa" style="display:none">${F('Teléfono del cliente (WhatsApp)', 'tel', tel, { cls: 'wide', type: 'tel', ph: 'Ej. 6123-4567' })}</div>${F('Mensaje', 'msg', msg, { type: 'textarea', cls: 'wide' })}</div><p class="note small" id="av_note" style="margin:0"></p>`, {
+    saveText: via0 === 'whatsapp' ? 'Abrir WhatsApp' : 'Abrir en Gmail', onOpen: () => {
+      const sel = $('#f_via'), upd = () => { const w = sel.value === 'whatsapp'; $('#av_mail').style.display = w ? 'none' : 'contents'; $('#av_wa').style.display = w ? 'contents' : 'none'; $('#av_note').textContent = w ? 'Se abre WhatsApp con el mensaje ya escrito; tú solo lo revisas y le das Enviar. Si el número no tiene código de país, se usa el de Panamá (507).' : 'Se abre Gmail con el mensaje ya escrito; tú solo lo revisas y le das Enviar.'; const b = $('#mf button[type=submit]'); if (b) b.textContent = w ? 'Abrir WhatsApp' : 'Abrir en Gmail'; };
+      sel.addEventListener('change', upd); upd();
+    }, onSave: async f => {
+      let para, url;
+      if (f.via === 'whatsapp') { const n = waNum(f.tel); if (n.length < 10 || n.length > 15) throw new Error('Revisa el teléfono del cliente.'); para = '+' + n; url = 'https://wa.me/' + n + '?text=' + encodeURIComponent(f.msg); }
+      else { const to = f.to.split(/[,;\s]+/).map(x => x.trim()).filter(Boolean); if (!to.length || to.some(x => !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x))) throw new Error('Revisa el correo del cliente.'); para = to.join(', '); url = 'https://mail.google.com/mail/?view=cm&fs=1&to=' + encodeURIComponent(to.join(',')) + '&su=' + encodeURIComponent(f.subject) + '&body=' + encodeURIComponent(f.msg); }
+      if (!abrirEnlace(url)) { try { await navigator.clipboard.writeText(f.msg); toast('No se pudo abrir ' + (f.via === 'whatsapp' ? 'WhatsApp' : 'Gmail') + ' aquí. El mensaje quedó copiado.', 'bad'); } catch (e) { toast('No se pudo abrir el enlace desde esta pantalla.', 'bad'); } }
+      const o = cl(Store.col('cotizaciones')[id]); o.avisos = (o.avisos || []).concat([{ para, via: f.via, fecha: today(), por: S.user.usuario }]); await Store.put('cotizaciones', id, o);
     }
   });
 }
@@ -726,7 +740,7 @@ async function saveFile(name, data) {
   const blob = new Blob([data]); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
 }
 const csvCell = v => { const s = String(v ?? ''); return /[",\n;]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
-const CSVF = { facturas: 'driveFacturas', cotizaciones: 'driveCotizaciones', notas: 'driveNotas', compras: 'driveCompras', caja: 'driveCaja', clientes: 'driveClientes', inventario: 'driveInventario', contabilidad: 'driveContabilidad', analisis: 'driveContabilidad' };
+const CSVF = { facturas: 'driveFacturas', cotizaciones: 'driveCotizaciones', notas: 'driveNotas', compras: 'driveCompras', caja: 'driveCaja', clientes: 'driveClientes', inventario: 'driveInventario', contabilidad: 'driveContabilidad', analisis: 'driveContabilidad', ventas: 'driveContabilidad' };
 async function toDriveCopy(fk, name, data, mime) {
   if (!fk || !canUp() || !cfg()[fk] || !cfg().driveAuto || S.noDrive) return;
   try { const r = await driveUpload(fk, name, toB64(typeof data === 'string' ? new TextEncoder().encode(data) : data), mime); toast('Copia guardada en Drive'); return r && r.payload && r.payload.id; } catch (e) { toast('No se guardó la copia en Drive: ' + mcpErr(e), 'bad'); }
@@ -845,7 +859,7 @@ VIEWS.resumen = () => {
 /* ---- Inicio limpio: logo y botones ---- */
 const HOME = [['ordenes', 'Órdenes de trabajo', 'Trabajos por hacer (sin precios)', 'var(--p1)'], ['facturas', 'Facturas', 'Emitir y consultar', 'var(--p1)'], ['cotizaciones', 'Cotizaciones', 'Presupuestos para clientes', 'var(--p1)'], ['cotizaciones', 'Órdenes de trabajo y proceso', 'Sin precios y con precios', 'var(--p1)', 'orden'], ['notas', 'Notas de crédito', 'Devoluciones y ajustes', 'var(--p1)'], ['clientes', 'Clientes', 'Cédula, RUC y historial', 'var(--p4)'],
 ['inventario', 'Inventario', 'Agregar y ver existencias', 'var(--p3)'], ['compras', 'Compras e insumos', 'Proveedores y compras', 'var(--p3)'], ['caja', 'Caja menuda', 'Ingresos y gastos', 'var(--p2)'], ['contabilidad', 'Contabilidad', 'Diario, mayor y balances', 'var(--p2)'], ['analisis', 'Análisis financiero', 'Resultados, flujo, ITBMS y cierres', 'var(--p2)'],
-['resumen', 'Resumen', 'Ventas del mes y alertas', 'var(--p4)'], ['usuarios', 'Usuarios', 'Crear y administrar accesos', 'var(--accent)'], ['config', 'Configuración', 'Nombre, ITBMS y datos', 'var(--accent)'], ['respaldo', 'Respaldo', 'Copia y migración', 'var(--accent)']];
+['resumen', 'Resumen', 'Ventas del mes y alertas', 'var(--p4)'], ['ventas', 'Reporte de ventas', 'Ventas, clientes y comisiones', 'var(--p4)'], ['usuarios', 'Usuarios', 'Crear y administrar accesos', 'var(--accent)'], ['config', 'Configuración', 'Nombre, ITBMS y datos', 'var(--accent)'], ['respaldo', 'Respaldo', 'Copia y migración', 'var(--accent)']];
 VIEWS.ordenes = () => `${head('Órdenes de trabajo', 'Trabajos pendientes: solo cantidades y descripción, sin precios')}<div id="list">${LISTS.ordenes()}</div>`;
 LISTS.ordenes = () => {
   const a = vals('cotizaciones').filter(c => cotEtapa(c) === 'orden' && c.estado !== 'facturada').map(c => ({ k: 'cotOrden', id: c.id, numero: c.numero, fecha: c.fecha, cli: c.cli, desc: c.descripcion, entrega: c.entrega, fase: c.fase || 'diseno', ts: c.ts }));
@@ -899,6 +913,7 @@ function avisosHTML() {
     const ve = vals('cotizaciones').filter(cotVencida).length; if (ve) A_.push(['warn', `${ve} cotización(es) vencida(s)`, 'cotizaciones', 'vencidas']);
     const ov = ords.filter(ordVencida).length; if (ov) A_.push(['warn', `${ov} orden(es) con más de 15 días sin facturar`, 'cotizaciones', 'orden']);
     if (can('analisis')) presAlertas().forEach(a => A_.push([a[0], 'Presupuesto · ' + a[1], 'analisis', 'presup']));
+    if (can('analisis')) { try { const pc = proyCaja(journal()); if (pc.min.saldo < 0) A_.push(['bad', `Proyección de caja: podría quedar en negativo la semana del ${fmtDate(pc.min.ini)} (${money(pc.min.saldo)})`, 'analisis', 'proy']); } catch (e) { } }
     const low = vals('productos').filter(p => p.activo !== false && p.tipo !== 'servicio' && (p.stock || 0) <= (p.minimo || 0)).length; if (low) A_.push(['warn', `${low} producto(s) con stock bajo`, 'inventario', '']);
   }
   if (!A_.length) return '';
@@ -906,7 +921,7 @@ function avisosHTML() {
 }
 VIEWS.inicio = () => {
   const c = cfg();
-  return `<div class="home"><div class="hbar"><span><b>${esc(S.user.nombre)}</b> · ${ROLES[S.user.rol]}</span><button type="button" class="btn sm" data-act="myPw">Contraseña</button><button type="button" class="btn sm" data-act="logout">Salir</button><span class="net ${Store.db ? '' : 'loc'}">${Store.db ? 'En línea' : 'Local'}</span></div>
+  return `<div class="home"><div class="hbar"><span><b>${esc(S.user.nombre)}</b> · ${ROLES[S.user.rol]}</span><button type="button" class="btn sm" data-act="myPw">Contraseña</button>${instBtn('btn sm')}<button type="button" class="btn sm" data-act="logout">Salir</button><span class="net ${Store.db ? '' : 'loc'}">${Store.db ? 'En línea' : 'Local'}</span></div>
   <div class="hero">${logoImg('logo-hero')}<h1 class="sr">${esc(c.sistema)}</h1>${c.empresa !== c.sistema ? `<p>${esc(c.empresa)}</p>` : ''}
   ${S.user.rol === 'colaborador' ? '' : '<div class="hgo"><button type="button" class="btn pri" data-act="newFac">Nueva factura</button><button type="button" class="btn" data-act="newCot">Nueva cotización</button><button type="button" class="btn" data-act="go" data-v="cotizaciones" data-tab="orden">Órdenes de trabajo y proceso</button></div>'}</div>
   ${avisosHTML()}<div class="hgrid">${HOME.filter(h => can(h[0])).map(h => `<button type="button" class="hb" style="--c:${h[3]}" data-act="go" data-v="${h[0]}" ${h[4] ? `data-tab="${h[4]}"` : 'data-tab="vigentes"'}><b>${h[1]}</b><span>${h[2]}</span></button>`).join('')}</div></div>`;
@@ -919,7 +934,7 @@ const cliRow = c => { const fs = vals('facturas').filter(f => f.clienteId === c.
 LISTS.clientes = () => { const q = Q(); const arr = vals('clientes').filter(c => !q || qnorm([c.nombre, c.cedula, c.ruc, c.codigo, c.telefono].join(' ')).includes(q)).sort((a, b) => a.nombre.localeCompare(b.nombre)); const rows = arr.map(cliRow);
   S.csv = [['Código', 'Nombre', 'Cédula', 'RUC', 'DV', 'Teléfono', 'Correo', 'Ubicación', 'Contacto'], ...arr.map(c => [c.codigo || '', c.nombre, c.cedula || '', c.ruc || '', c.dv || '', c.telefono || '', c.email || '', c.ubicacion || '', c.contacto || ''])]; S.csvName = 'clientes';
   return tableHTML([['Código'], ['Nombre'], ['Cédula'], ['RUC-DV'], ['Teléfono'], ['Facturas', 'n'], ['']], rows, 'No hay clientes todavía. Crea el primero con “Nuevo cliente”.'); };
-VIEWS.clientes = () => `${head('Clientes', `${Object.keys(Store.col('clientes')).length} registrados`, `<button class="btn" data-act="csv">Descargar CSV</button><button class="btn pri" data-act="newCli">Nuevo cliente</button>`)}${searchBar('Buscar por nombre, cédula, RUC o teléfono')}<div id="list">${LISTS.clientes()}</div>`;
+VIEWS.clientes = () => `${head('Clientes', `${Object.keys(Store.col('clientes')).length} registrados`, `<button class="btn" data-act="csv">Descargar CSV</button><button class="btn" data-act="impCli">Importar</button><button class="btn pri" data-act="newCli">Nuevo cliente</button>`)}${searchBar('Buscar por nombre, cédula, RUC o teléfono')}<div id="list">${LISTS.clientes()}</div>`;
 function cliModal(id, after) {
   const c = id ? Store.col('clientes')[id] : {};
   openModal(id ? 'Editar cliente' : 'Nuevo cliente', `<div class="grid">
@@ -1449,6 +1464,132 @@ CTA2.bitacora = () => {
   return `<div class="actions"><button class="btn" data-act="csv">Descargar CSV</button></div><p class="muted small" style="margin:0">Quién creó, editó, anuló o eliminó facturas, notas, compras, gastos y asientos. Se guardan los últimos ${800} movimientos, desde que existe esta bitácora.</p>${tableHTML([['Fecha y hora'], ['Usuario'], ['Acción'], ['Documento'], ['Número']], L.slice(0, 400).map(x => `<tr><td>${fh(x.ts)}</td><td>${esc(x.u)}</td><td>${x.a === 'eliminar' || x.a === 'anular' ? badge(AC[x.a], 'bad') : AC[x.a]}</td><td>${NM[x.c] || x.c}</td><td>${esc(x.n)}</td></tr>`), 'Todavía no hay movimientos registrados.')}`;
 };
 
+/* ---- Reporte de ventas, comisiones y proyección de caja ---- */
+const ncMap = () => { const m = {}; vals('notas').forEach(n => { const o = m[n.facturaNumero] || (m[n.facturaNumero] = { sub: 0, itb: 0, tot: 0 }); o.sub = r2(o.sub + (n.subtotal || 0)); o.itb = r2(o.itb + (n.itbms || 0)); o.tot = r2(o.tot + (n.total || 0)); }); return m; };
+const vnN = (f, M) => { const o = M[f.numero] || { sub: 0, itb: 0, tot: 0 }; return { sub: r2(f.subtotal - o.sub), itb: r2(f.itbms - o.itb), tot: r2(f.total - o.tot) }; };
+const vnCob = (f, M) => { const n = vnN(f, M); return facCobrada(f) ? n.tot : Math.min(n.tot, abonado(f)); };
+const vnRango = () => { const t = today(); return [S.vDesde || t.slice(0, 7) + '-01', S.vHasta || t]; };
+const vnMio = () => !!S.user && S.user.rol === 'vendedor';
+const vnNombre = us => { const u = vals('users').find(x => x.usuario === us); return u ? u.nombre : (us || 'Sin asignar'); };
+const vnFacs = () => vals('facturas').filter(f => f.fecha > '1990' && (!vnMio() || f.usuario === S.user.usuario));
+const vnGrp = (items, key) => { const m = {}; items.forEach(x => { const k = key(x); (m[k] = m[k] || []).push(x); }); return m; };
+const vnTab = [['resumen', 'Resumen'], ['vendedor', 'Por vendedor'], ['cliente', 'Por cliente'], ['producto', 'Productos'], ['comisiones', 'Comisiones']];
+const vnPct = (v, tot) => tot > 0 ? Math.round(v / tot * 1000) / 10 + ' %' : '—';
+VIEWS.ventas = () => {
+  const tab = curTab('ventas', 'resumen'), [d0, d1] = vnRango(), M = ncMap(), t = today();
+  const ctl = `<div class="bar" style="flex-wrap:wrap;gap:8px"><label class="muted small" for="vn_d">Desde</label><input type="date" id="vn_d" data-chg="vDesde" value="${d0}" style="width:auto"><label class="muted small" for="vn_h">Hasta</label><input type="date" id="vn_h" data-chg="vHasta" value="${d1}" style="width:auto"><button type="button" class="btn sm" data-act="vRango" data-v="mes">Este mes</button><button type="button" class="btn sm" data-act="vRango" data-v="mesant">Mes anterior</button><button type="button" class="btn sm" data-act="vRango" data-v="anio">Este año</button><button type="button" class="btn sm" data-act="vRango" data-v="todo">Todo</button></div>`;
+  const fs = vnFacs().filter(f => f.fecha >= d0 && f.fecha <= d1);
+  const tot = fs.reduce((a, f) => { const n = vnN(f, M), c = vnCob(f, M); return { n: a.n + 1, sub: r2(a.sub + n.sub), itb: r2(a.itb + n.itb), tot: r2(a.tot + n.tot), cob: r2(a.cob + c), por: r2(a.por + n.tot - c) }; }, { n: 0, sub: 0, itb: 0, tot: 0, cob: 0, por: 0 });
+  const nota = mio => `<p class="note small" style="margin:0">Las ventas se muestran sin ITBMS y restan las notas de crédito.${mio ? ' Solo ves tus propias ventas.' : ''}</p>`;
+  let body = '';
+  if (tab === 'resumen') {
+    const por = vnGrp(fs, f => f.fecha.slice(0, 7)), ms = Object.keys(por).sort();
+    const rowsD = ms.map(m => { const L = por[m], s = L.reduce((a, f) => { const n = vnN(f, M), c = vnCob(f, M); return { sub: r2(a.sub + n.sub), itb: r2(a.itb + n.itb), tot: r2(a.tot + n.tot), cob: r2(a.cob + c) }; }, { sub: 0, itb: 0, tot: 0, cob: 0 }); return [m, L.length, s.sub, s.itb, s.tot, s.cob, r2(s.tot - s.cob)]; });
+    S.csv = [['Mes', 'Facturas', 'Ventas netas', 'ITBMS', 'Total', 'Cobrado', 'Por cobrar'], ...rowsD.map(r => [mesLbl(r[0]), ...r.slice(1)]), ['Total', tot.n, tot.sub, tot.itb, tot.tot, tot.cob, tot.por]]; S.csvName = 'reporte-ventas-' + d0 + '-a-' + d1;
+    const mx = Math.max(1, ...rowsD.map(r => r[2]));
+    const chart = rowsD.length > 1 && rowsD.length <= 24 ? `<div style="overflow-x:auto"><div class="achart" role="img" aria-label="Ventas netas por mes">${rowsD.map(r => `<div class="ac"><div class="bars"><div class="ab v" style="height:${Math.max(1, r[2] / mx * 100)}%" title="${mesLbl(r[0])}: ${money(r[2])}"></div></div><span>${MESC[+r[0].slice(5) - 1]}</span></div>`).join('')}</div></div>` : '';
+    body = `<div class="tiles"><div class="tile"><span>Ventas netas</span><b>${money(tot.sub)}</b><small>${tot.n} factura(s) · sin ITBMS</small></div><div class="tile"><span>Total con ITBMS</span><b>${money(tot.tot)}</b><small>ITBMS ${money(tot.itb)}</small></div><div class="tile"><span>Cobrado</span><b style="color:var(--good)">${money(tot.cob)}</b><small>${vnPct(tot.cob, tot.tot)} de lo facturado</small></div><div class="tile"><span>Por cobrar</span><b style="color:${tot.por > 0 ? 'var(--warn)' : 'inherit'}">${money(tot.por)}</b><small>Ticket promedio ${money(tot.n ? tot.sub / tot.n : 0)}</small></div></div>${chart}${tableHTML([['Mes'], ['Facturas', 'n'], ['Ventas netas', 'n'], ['ITBMS', 'n'], ['Total', 'n'], ['Cobrado', 'n'], ['Por cobrar', 'n']], rowsD.map(r => `<tr><td>${mesLbl(r[0])}</td><td class="n">${r[1]}</td><td class="n">${money(r[2])}</td><td class="n">${money(r[3])}</td><td class="n">${money(r[4])}</td><td class="n">${money(r[5])}</td><td class="n">${money(r[6])}</td></tr>`), 'No hay facturas en este período.')}${nota(vnMio())}`;
+  } else if (tab === 'vendedor') {
+    const g = vnGrp(fs, f => f.usuario || ''), rowsD = Object.entries(g).map(([u, L]) => { const s = L.reduce((a, f) => { const n = vnN(f, M), c = vnCob(f, M); return { sub: r2(a.sub + n.sub), tot: r2(a.tot + n.tot), cob: r2(a.cob + c) }; }, { sub: 0, tot: 0, cob: 0 }); return [vnNombre(u), L.length, s.sub, s.cob, r2(s.tot - s.cob)]; }).sort((a, b) => b[2] - a[2]);
+    S.csv = [['Vendedor', 'Facturas', 'Ventas netas', 'Cobrado', 'Por cobrar', '% de las ventas'], ...rowsD.map(r => [...r, vnPct(r[2], tot.sub)])]; S.csvName = 'ventas-por-vendedor-' + d0 + '-a-' + d1;
+    body = `${tableHTML([['Vendedor'], ['Facturas', 'n'], ['Ventas netas', 'n'], ['Cobrado', 'n'], ['Por cobrar', 'n'], ['% ventas', 'n']], rowsD.map(r => `<tr><td><b>${esc(r[0])}</b></td><td class="n">${r[1]}</td><td class="n">${money(r[2])}</td><td class="n">${money(r[3])}</td><td class="n">${money(r[4])}</td><td class="n">${vnPct(r[2], tot.sub)}</td></tr>`), 'No hay facturas en este período.')}<p class="note small" style="margin:0">El vendedor es el usuario que creó la factura. Cobrado y por cobrar incluyen ITBMS.</p>`;
+  } else if (tab === 'cliente') {
+    const g = vnGrp(fs, f => f.clienteId || ('n:' + (f.cli && f.cli.nombre))), rowsD = Object.values(g).map(L => { const s = L.reduce((a, f) => { const n = vnN(f, M), c = vnCob(f, M); return { sub: r2(a.sub + n.sub), tot: r2(a.tot + n.tot), cob: r2(a.cob + c) }; }, { sub: 0, tot: 0, cob: 0 }); return [(L[0].cli && L[0].cli.nombre) || 'Consumidor final', L.length, s.sub, r2(s.tot - s.cob)]; }).sort((a, b) => b[2] - a[2]);
+    S.csv = [['Cliente', 'Facturas', 'Ventas netas', 'Por cobrar', '% de las ventas'], ...rowsD.map(r => [...r, vnPct(r[2], tot.sub)])]; S.csvName = 'ventas-por-cliente-' + d0 + '-a-' + d1;
+    body = `${tableHTML([['Cliente'], ['Facturas', 'n'], ['Ventas netas', 'n'], ['Por cobrar', 'n'], ['% ventas', 'n']], rowsD.map(r => `<tr><td><b>${esc(r[0])}</b></td><td class="n">${r[1]}</td><td class="n">${money(r[2])}</td><td class="n">${money(r[3])}</td><td class="n">${vnPct(r[2], tot.sub)}</td></tr>`), 'No hay facturas en este período.')}`;
+  } else if (tab === 'producto') {
+    const P = Store.col('productos'), g = {}; let tt = 0;
+    fs.forEach(f => (f.lineas || []).forEach(l => { if (!usable(l)) return; const k = l.pid || ('d:' + String(l.desc || '').trim().toLowerCase()), nm = (l.pid && P[l.pid] && P[l.pid].nombre) || String(l.desc || '').trim() || 'Sin descripción', v = r2(qty(l) * num(l.precio) * (1 - num(f.descPct) / 100)); const o = g[k] || (g[k] = { nm, q: 0, v: 0 }); o.q = r2(o.q + qty(l)); o.v = r2(o.v + v); tt = r2(tt + v); }));
+    const rowsD = Object.values(g).sort((a, b) => b.v - a.v);
+    S.csv = [['Producto o servicio', 'Cantidad', 'Ventas netas', '% de las ventas'], ...rowsD.map(o => [o.nm, o.q, o.v, vnPct(o.v, tt)])]; S.csvName = 'ventas-por-producto-' + d0 + '-a-' + d1;
+    body = `${tableHTML([['Producto o servicio'], ['Cantidad', 'n'], ['Ventas netas', 'n'], ['% ventas', 'n']], rowsD.map(o => `<tr><td>${esc(o.nm)}</td><td class="n">${o.q}</td><td class="n">${money(o.v)}</td><td class="n">${vnPct(o.v, tt)}</td></tr>`), 'No hay ventas en este período.')}<p class="note small" style="margin:0">Suma las líneas de las facturas, con el descuento aplicado y sin ITBMS. No descuenta las devoluciones por notas de crédito.</p>`;
+  } else {
+    const us = Object.fromEntries(vals('users').map(u => [u.usuario, u])), cf = vnFacs().filter(f => { const c = facCobrada(f) && facFechaCobro(f); return c && c >= d0 && c <= d1; });
+    const g = vnGrp(cf, f => f.usuario || ''), pctU = u => num(us[u] && us[u].comision);
+    const rowsD = Object.entries(g).map(([u, L]) => { const base = r2(L.reduce((a, f) => a + vnN(f, M).sub, 0)), p = pctU(u); return [u, vnNombre(u), L.length, base, p, r2(base * p / 100)]; }).sort((a, b) => b[5] - a[5] || b[3] - a[3]);
+    const totC = r2(rowsD.reduce((a, r) => a + r[5], 0)), totB = r2(rowsD.reduce((a, r) => a + r[3], 0));
+    S.csv = [['Vendedor', 'Facturas cobradas', 'Base (ventas netas cobradas)', '% comisión', 'Comisión'], ...rowsD.map(r => [r[1], r[2], r[3], r[4], r[5]]), ['Total', rowsD.reduce((a, r) => a + r[2], 0), totB, '', totC]]; S.csvName = 'comisiones-' + d0 + '-a-' + d1;
+    body = `<div class="tiles"><div class="tile"><span>Comisiones del período</span><b>${money(totC)}</b><small>Sobre ${money(totB)} cobrados</small></div><div class="tile"><span>Facturas cobradas</span><b>${rowsD.reduce((a, r) => a + r[2], 0)}</b><small>Según la fecha de cobro</small></div></div>${tableHTML([['Vendedor'], ['Facturas cobradas', 'n'], ['Base cobrada', 'n'], ['% comisión', 'n'], ['Comisión', 'n'], ['']], rowsD.map(r => `<tr><td><b>${esc(r[1])}</b></td><td class="n">${r[2]}</td><td class="n">${money(r[3])}</td><td class="n">${r[4] ? r[4] + ' %' : '<span class="muted">sin % </span>'}</td><td class="n"><b>${money(r[5])}</b></td><td class="acts"><button class="btn sm" data-act="comDet" data-u="${esc(r[0])}">Ver facturas</button></td></tr>`), 'No hay facturas cobradas en este período.')}<p class="note small" style="margin:0">La comisión se gana cuando la factura queda cobrada, en la fecha del cobro. Base: venta sin ITBMS menos notas de crédito. El porcentaje de cada persona se define en Usuarios.${vnMio() ? ' Solo ves tus propias comisiones.' : ''}</p>`;
+  }
+  return `${head('Reporte de ventas', 'Ventas, clientes, productos y comisiones', `<button class="btn" data-act="csv">Descargar CSV</button>`)}${tabsHTML('ventas', vnTab)}${ctl}${body}`;
+};
+function comDetModal(u) {
+  const [d0, d1] = vnRango(), M = ncMap(), us = vals('users').find(x => x.usuario === u), p = num(us && us.comision);
+  const L = vnFacs().filter(f => (f.usuario || '') === u && facCobrada(f) && facFechaCobro(f) >= d0 && facFechaCobro(f) <= d1).sort((a, b) => facFechaCobro(a).localeCompare(facFechaCobro(b)));
+  const rows = L.map(f => { const b = vnN(f, M).sub; return `<tr><td>${esc(f.numero)}</td><td>${esc((f.cli && f.cli.nombre) || '')}</td><td>${fmtDate(facFechaCobro(f))}</td><td class="n">${money(b)}</td><td class="n">${money(r2(b * p / 100))}</td></tr>`; });
+  const tb = r2(L.reduce((a, f) => a + vnN(f, M).sub, 0));
+  openModal(`Comisión de ${vnNombre(u)}`, `<p class="muted small" style="margin:0">${fmtDate(d0)} a ${fmtDate(d1)} · ${p ? p + ' % sobre ventas cobradas' : 'Sin porcentaje de comisión definido'} · <b>Total ${money(r2(tb * p / 100))}</b></p>${tableHTML([['Factura'], ['Cliente'], ['Cobrada'], ['Base', 'n'], ['Comisión', 'n']], rows, 'Sin facturas.')}`, { wide: true, noFooter: true });
+}
+
+/* Proyección de caja a 12 semanas */
+function diasCobroProm() { const ds = vals('facturas').filter(f => facCobrada(f) && f.fecha > '1990').map(f => Math.round((new Date(facFechaCobro(f)) - new Date(f.fecha)) / 864e5)).filter(d => d > 0); return ds.length >= 3 ? Math.max(7, Math.min(90, Math.round(ds.reduce((a, b) => a + b, 0) / ds.length))) : 30; }
+function proyCaja(J) {
+  const t = today(), dc = S.pyCobro != null ? S.pyCobro : diasCobroProm(), dp = S.pyPago != null ? S.pyPago : 30, ords = S.pyOrd !== false, W = 12, CASH = c => c === '1101' || c === '1102';
+  const mov = J.map(a => ({ a, d: r2(a.L.filter(l => CASH(l.c)).reduce((s, l) => s + l.d - l.h, 0)) })).filter(x => x.d);
+  const hoy = r2(mov.filter(x => x.a.fecha <= t).reduce((s, x) => s + x.d, 0)), d90 = addDaysISO(t, -90); let sGas = 0, sCom = 0;
+  mov.forEach(x => { if (x.d < 0 && x.a.fecha > d90 && x.a.fecha <= t) { if (['compra', 'recibida'].includes(x.a.tipo)) sCom = r2(sCom - x.d); else if (x.a.tipo !== 'pago') sGas = r2(sGas - x.d); } });
+  const sem = Array.from({ length: W }, (_, i) => ({ ini: addDaysISO(t, i * 7), fin: addDaysISO(t, i * 7 + 6), cobros: 0, ordenes: 0, prov: 0, gastos: r2(sGas / (90 / 7)), compras: r2(sCom / (90 / 7)) }));
+  const idx = d => { if (d <= t) return 0; const k = Math.floor((new Date(d) - new Date(t)) / 864e5 / 7); return k < W ? k : -1; };
+  porCobrar().forEach(f => { const k = idx(addDaysISO(f.fecha, dc)); if (k >= 0) sem[k].cobros = r2(sem[k].cobros + saldoF(f)); });
+  if (ords) vals('cotizaciones').filter(c => cotEtapa(c) === 'orden' && c.estado !== 'facturada').forEach(c => { const k = idx(addDaysISO(c.entrega && c.entrega > t ? c.entrega : addDaysISO(t, 7), dc)); if (k >= 0) sem[k].ordenes = r2(sem[k].ordenes + c.total); });
+  vals('compras').filter(c => c.estadoPago === 'pendiente' && !c.anulada).concat(vals('recibidas').filter(c => c.estadoPago === 'pendiente' && !c.anulada)).forEach(c => { const k = idx(addDaysISO(c.fecha, dp)); if (k >= 0) sem[k].prov = r2(sem[k].prov + c.total); });
+  let saldo = hoy; sem.forEach(w => { w.neto = r2(w.cobros + w.ordenes - w.prov - w.gastos - w.compras); saldo = r2(saldo + w.neto); w.saldo = saldo; });
+  const min = sem.reduce((m, w) => w.saldo < m.saldo ? w : m, sem[0]);
+  return { t, hoy, dc, dp, ords, sem, min, ent: r2(sem.reduce((a, w) => a + w.cobros + w.ordenes, 0)), sal: r2(sem.reduce((a, w) => a + w.prov + w.gastos + w.compras, 0)), fin: saldo };
+}
+function proyHTML(J) {
+  const p = proyCaja(J), lbl = w => fmtDate(w.ini).slice(0, 5) + ' – ' + fmtDate(w.fin).slice(0, 5);
+  S.csv = [['Semana', 'Cobros de facturas', 'Órdenes por facturar', 'Pagos a proveedores', 'Gastos promedio', 'Compras de contado promedio', 'Flujo neto', 'Saldo'], ...p.sem.map(w => [w.ini + ' a ' + w.fin, w.cobros, w.ordenes, -w.prov, -w.gastos, -w.compras, w.neto, w.saldo])]; S.csvName = 'proyeccion-de-caja-' + p.t;
+  const mx = Math.max(1, ...p.sem.map(w => Math.abs(w.saldo)));
+  const ctl = `<div class="bar" style="flex-wrap:wrap;gap:10px"><label class="muted small" for="py_c">Días promedio de cobro</label><input type="number" id="py_c" data-chg="pyCobro" min="0" max="180" step="1" value="${p.dc}" style="width:90px"><label class="muted small" for="py_p">Días para pagar a proveedores</label><input type="number" id="py_p" data-chg="pyPago" min="0" max="180" step="1" value="${p.dp}" style="width:90px"><label class="muted small" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="py_o" data-chg="pyOrd" ${p.ords ? 'checked' : ''}> Incluir órdenes de trabajo sin facturar</label></div>`;
+  const alerta = p.min.saldo < 0 ? `<div class="card" style="border-color:var(--bad)"><b style="color:var(--bad)">Atención:</b> con estos supuestos la caja quedaría en negativo la semana del ${fmtDate(p.min.ini)} (${money(p.min.saldo)}). Conviene cobrar antes o postergar pagos.</div>` : '';
+  const chart = `<div style="overflow-x:auto"><div class="achart" role="img" aria-label="Saldo proyectado por semana">${p.sem.map(w => `<div class="ac"><div class="bars"><div class="ab ${w.saldo < 0 ? 'neg' : 'u'}" style="height:${Math.max(1, Math.abs(w.saldo) / mx * 100)}%" title="${lbl(w)}: ${money(w.saldo)}"></div></div><span>${fmtDate(w.ini).slice(0, 5)}</span></div>`).join('')}</div></div>`;
+  const rows = p.sem.map((w, i) => `<tr><td>${lbl(w)}${i === 0 ? '<div class="muted small">incluye lo atrasado</div>' : ''}</td><td class="n">${w.cobros ? money(w.cobros) : '—'}</td><td class="n">${w.ordenes ? money(w.ordenes) : '—'}</td><td class="n">${w.prov ? '-' + money(w.prov) : '—'}</td><td class="n">${w.gastos ? '-' + money(w.gastos) : '—'}</td><td class="n">${w.compras ? '-' + money(w.compras) : '—'}</td><td class="n" style="color:${w.neto < 0 ? 'var(--bad)' : 'var(--good)'}">${money(w.neto)}</td><td class="n"><b style="color:${w.saldo < 0 ? 'var(--bad)' : 'inherit'}">${money(w.saldo)}</b></td></tr>`);
+  return `${ctl}${alerta}<div class="tiles"><div class="tile"><span>Disponible hoy</span><b>${money(p.hoy)}</b><small>Bancos más caja menuda</small></div><div class="tile"><span>Entradas esperadas</span><b style="color:var(--good)">${money(p.ent)}</b><small>Próximas 12 semanas</small></div><div class="tile"><span>Salidas esperadas</span><b>${money(p.sal)}</b><small>Proveedores y gastos</small></div><div class="tile"><span>Saldo en 12 semanas</span><b style="color:${p.fin < 0 ? 'var(--bad)' : 'var(--good)'}">${money(p.fin)}</b><small>Mínimo ${money(p.min.saldo)}</small></div></div>${chart}<div class="actions"><button class="btn" data-act="csv">Descargar CSV</button></div>${tableHTML([['Semana'], ['Cobros de facturas', 'n'], ['Órdenes por facturar', 'n'], ['Pagos a proveedores', 'n'], ['Gastos promedio', 'n'], ['Compras contado', 'n'], ['Flujo neto', 'n'], ['Saldo', 'n']], rows, '')}<p class="note small" style="margin:0">Estimación, no una promesa. Entradas: facturas por cobrar a los días de cobro indicados y, si lo marcas, las órdenes de trabajo aún sin facturar (a partir de su fecha de entrega). Salidas: compras y facturas de proveedores pendientes, más el promedio semanal de gastos y compras de contado de los últimos 90 días. No incluye ventas nuevas que aún no existen, ITBMS ni gastos fuera de lo habitual.</p>`;
+}
+
+/* ---- Importar clientes desde CSV o Excel ---- */
+const IMP_MAP = [['contacto', /^(contacto|persona_de_contacto|atencion)/], ['nombre', /^(nombre|razon|cliente|empresa|name)/], ['cedula', /^(cedula|identificacion|documento|dni|ci$)/], ['ruc', /^ruc/], ['dv', /^(dv$|digito)/], ['telefono', /^(telefono|tel$|celular|movil|whatsapp|phone)/], ['email', /^(correo|email|e_mail|mail)/], ['ubicacion', /^(direccion|ubicacion|domicilio|address)/], ['notas', /^(nota|observ|comentario)/], ['tipo', /^tipo/]];
+function loadXLSX() { return window.XLSX ? Promise.resolve() : new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js'; s.onload = res; s.onerror = () => rej(new Error('No se pudo cargar el lector de Excel. Guarda el archivo como CSV e inténtalo de nuevo.')); document.head.appendChild(s); }); }
+async function impCliLeer(file) {
+  const nm = (file.name || '').toLowerCase(); let rows;
+  if (/\.(xlsx|xlsm|xls)$/.test(nm)) { await loadXLSX(); const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' }); rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: false, defval: '' }); }
+  else rows = csvRows(await file.text());
+  rows = rows.filter(r => r.some(c => String(c).trim()));
+  if (rows.length < 2) throw new Error('El archivo no tiene filas de clientes.');
+  const col = {}; rows[0].map(h => slugC(h)).forEach((h, i) => { for (const [k, re] of IMP_MAP) { if (col[k] == null && re.test(h)) { col[k] = i; break; } } });
+  if (col.nombre == null) throw new Error('No encontré la columna "Nombre". La primera fila debe tener los títulos. Puedes descargar la plantilla.');
+  const ex = vals('clientes'), ced = new Set(ex.map(c => (c.cedula || '').toLowerCase()).filter(Boolean)), ruc = new Set(ex.map(c => (c.ruc || '').toLowerCase()).filter(Boolean)), nom = new Set(ex.map(c => slugC(c.nombre || '')));
+  const emailOk = e => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e); let emailMalos = 0;
+  const items = rows.slice(1, 2001).map((r, i) => {
+    const g = k => col[k] == null ? '' : String(r[col[k]] == null ? '' : r[col[k]]).trim();
+    const o = { fila: i + 2, nombre: g('nombre'), cedula: g('cedula'), ruc: g('ruc'), dv: g('dv'), telefono: g('telefono'), email: g('email'), ubicacion: g('ubicacion'), contacto: g('contacto'), notas: g('notas') };
+    o.tipo = /jur|empres|socied/i.test(g('tipo')) || /(^|[\s,])(S\.?A\.?|CORP\.?|INC\.?|LTD\.?|S\.?R\.?L\.?)($|[\s,])/.test(o.nombre) ? 'juridica' : 'natural';
+    if (o.email && !emailOk(o.email)) { o.email = ''; emailMalos++; }
+    if (!o.nombre) { o.est = 'sinnombre'; return o; }
+    const c = o.cedula.toLowerCase(), u = o.ruc.toLowerCase(), n = slugC(o.nombre);
+    if ((c && ced.has(c)) || (u && ruc.has(u)) || (!c && !u && nom.has(n))) { o.est = 'dup'; return o; }
+    o.est = 'nuevo'; if (c) ced.add(c); if (u) ruc.add(u); if (!c && !u) nom.add(n); return o;
+  });
+  return { items, emailMalos, total: rows.length - 1 };
+}
+function impCliModal() {
+  openModal('Importar clientes', `<p class="muted" style="margin:0">Elige un archivo CSV o Excel (.xlsx) con los títulos en la primera fila. Se reconocen las columnas Nombre, Cédula, RUC, DV, Teléfono, Correo, Dirección, Contacto, Notas y Tipo. Solo el nombre es obligatorio. Los clientes que ya existen (misma cédula o RUC) no se importan.</p><label class="f wide"><span>Archivo</span><input type="file" id="impCliFile" accept=".csv,.txt,.xlsx,.xls,text/csv"></label><div><button type="button" class="btn" data-act="impCliPlantilla">Descargar plantilla</button></div>`, { noFooter: true });
+}
+function impCliPreview(R) {
+  S.impCli = R; const nu = R.items.filter(x => x.est === 'nuevo'), du = R.items.filter(x => x.est === 'dup'), sn = R.items.filter(x => x.est === 'sinnombre');
+  const tb = tableHTML([['Nombre'], ['Cédula / RUC'], ['Teléfono'], ['Correo']], nu.slice(0, 10).map(x => `<tr><td>${esc(x.nombre)}</td><td>${esc(x.cedula || x.ruc)}</td><td>${esc(x.telefono)}</td><td>${esc(x.email)}</td></tr>`), '');
+  openModal('Importar clientes', `<div class="tiles"><div class="tile"><span>Nuevos</span><b style="color:var(--good)">${nu.length}</b><small>Se van a crear</small></div><div class="tile"><span>Ya existen</span><b>${du.length}</b><small>No se importan</small></div><div class="tile"><span>Sin nombre</span><b>${sn.length}</b><small>Se omiten</small></div></div>${nu.length ? `<div class="muted small">Vista previa de los primeros ${Math.min(10, nu.length)}:</div>${tb}` : '<p class="muted" style="margin:0">No hay clientes nuevos para importar.</p>'}${du.length ? `<div class="muted small">Ya existentes: ${esc(du.slice(0, 6).map(x => x.nombre).join(', '))}${du.length > 6 ? ' y ' + (du.length - 6) + ' más' : ''}.</div>` : ''}${R.emailMalos ? `<div class="muted small">${R.emailMalos} correo(s) no válidos se importan sin correo.</div>` : ''}${R.total > 2000 ? '<div class="muted small">Solo se leen las primeras 2000 filas. Importa el resto en otro archivo.</div>' : ''}`, {
+    wide: true, saveText: nu.length ? `Importar ${nu.length} cliente(s)` : 'Cerrar', onSave: async () => {
+      if (!nu.length) return;
+      const n0 = await Store.nextNum('CLI');
+      for (let i = 0; i < nu.length; i++) { const x = nu[i]; await Store.put('clientes', uid(), { codigo: 'CLI-' + pad(n0 + i, 4), creado: Date.now(), tipo: x.tipo, nombre: x.nombre, cedula: x.cedula, ruc: x.ruc, dv: x.dv, telefono: x.telefono, email: x.email, ubicacion: x.ubicacion, contacto: x.contacto, notas: x.notas }); }
+      if (nu.length > 1) { try { await Store.put('counters', 'CLI', { n: n0 + nu.length - 1 }); } catch (e) { } }
+      S.impCli = null; toast(`Se importaron ${nu.length} cliente(s)`);
+    }
+  });
+}
+
 /* ---- Análisis financiero ---- */
 const MESC = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
 const anMes = () => S.anMes || today().slice(0, 7);
@@ -1458,7 +1599,7 @@ const mesIni = m => m + '-01';
 const mesFin = m => { const [y, mm] = m.split('-').map(Number); return new Date(Date.UTC(y, mm, 0)).toISOString().slice(0, 10); };
 const mesPrev = m => { const [y, mm] = m.split('-').map(Number); return new Date(Date.UTC(y, mm - 2, 1)).toISOString().slice(0, 7); };
 const slugC = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
-const anTab = [['mensual', 'Resultados por mes'], ['flujo', 'Flujo de caja'], ['cxc', 'Cobrar y pagar'], ['itbms', 'ITBMS del mes'], ['gastos', 'Gastos por categoría'], ['presup', 'Presupuesto'], ['conc', 'Conciliación bancaria'], ['cierre', 'Cierre de mes']];
+const anTab = [['mensual', 'Resultados por mes'], ['flujo', 'Flujo de caja'], ['proy', 'Proyección de caja'], ['cxc', 'Cobrar y pagar'], ['itbms', 'ITBMS del mes'], ['gastos', 'Gastos por categoría'], ['presup', 'Presupuesto'], ['conc', 'Conciliación bancaria'], ['cierre', 'Cierre de mes']];
 const anYears = () => { const js = journal().filter(a => a.fecha > '1990').map(a => +a.fecha.slice(0, 4)), top = +today().slice(0, 4), y0 = Math.min(top, ...js), o = []; for (let y = top; y >= y0; y--) o.push(y); return o; };
 const anCtl = k => k === 'mes' ? `<div class="bar"><label class="muted small" for="an_mes">Mes</label><input type="month" id="an_mes" data-chg="anMes" value="${anMes()}" aria-label="Mes" style="width:auto"></div>` : `<div class="bar"><label class="muted small" for="an_anio">Año</label><select id="an_anio" data-chg="anAnio" aria-label="Año" style="width:auto">${anYears().map(y => `<option ${String(y) === anAnio() ? 'selected' : ''}>${y}</option>`).join('')}</select></div>`;
 const anBar = (v, max, cls = '') => `<div class="abar ${cls}"><i style="width:${max > 0 ? Math.max(0, Math.min(100, v / max * 100)) : 0}%"></i></div>`;
@@ -1645,7 +1786,7 @@ VIEWS.analisis = () => {
       <h2>Solo en el sistema</h2><p class="muted small" style="margin:-6px 0 0">Registrado aquí pero aún no aparece en el banco: depósitos en tránsito o pagos que no han salido.</p>${t1(R.soloSis.map(s => `<tr><td>${fmtDate(s.fecha)}</td><td>${esc(s.concepto)}<div class="muted small">${esc(s.ref)}</div></td><td class="n" style="color:${s.monto < 0 ? 'var(--bad)' : 'var(--good)'}">${money(s.monto)}</td><td></td></tr>`), 'Todo lo del sistema aparece en el banco.')}
       <h2>Conciliados</h2>${t1(R.ok.map(([b, s]) => `<tr><td>${fmtDate(b.fecha)}</td><td>${esc(b.desc)}<div class="muted small">${esc(s.ref)} · ${esc(s.concepto)}</div></td><td class="n">${money(b.monto)}</td><td>${badge('Coincide', 'good')}</td></tr>`), 'Ningún movimiento coincide todavía.')}${csvBtn}<p class="muted small" style="margin:0">Extracto: ${esc(doc.archivo || '')} · cargado por ${esc(doc.usuario || '')}.</p>`;
     }
-  } else {
+  } else if (tab === 'proy') { ctl = ''; body = proyHTML(J); } else {
     const hoyM = t.slice(0, 7), ms = []; let mm = hoyM; for (let i = 0; i < 14; i++) { ms.push(mm); mm = mesPrev(mm); }
     const cierr = Object.fromEntries(cierres().map(x => [x.mes, x]));
     S.csv = [['Mes', 'Estado', 'Cerrado por', 'Ventas netas', 'Utilidad neta', 'ITBMS a pagar'], ...cierres().sort((a, b) => a.mes.localeCompare(b.mes)).map(x => [mesLbl(x.mes), 'Cerrado', x.usuario, x.ventas, x.utilidad, x.itbms])]; S.csvName = 'cierres-de-mes';
@@ -1775,20 +1916,20 @@ function asientoModal(pre) {
 
 /* ---- Usuarios ---- */
 VIEWS.usuarios = () => `${head('Usuarios', 'Quién puede entrar al sistema y qué puede hacer', `<button class="btn pri" data-act="newUser">Nuevo usuario</button>`)}
-${tableHTML([['Nombre'], ['Usuario'], ['Rol'], ['Estado'], ['']], vals('users').sort((a, b) => a.nombre.localeCompare(b.nombre)).map(u => `<tr><td><b>${esc(u.nombre)}</b></td><td>${esc(u.usuario)}</td><td>${ROLES[u.rol]}</td><td>${u.activo ? badge('Activo', 'good') : badge('Desactivado', 'bad')}</td><td class="acts"><button class="btn sm" data-act="editUser" data-id="${u.id}">Editar</button></td></tr>`), '')}
+${tableHTML([['Nombre'], ['Usuario'], ['Rol'], ['Comisión', 'n'], ['Estado'], ['']], vals('users').sort((a, b) => a.nombre.localeCompare(b.nombre)).map(u => `<tr><td><b>${esc(u.nombre)}</b></td><td>${esc(u.usuario)}</td><td>${ROLES[u.rol]}</td><td class="n">${num(u.comision) ? num(u.comision) + ' %' : '—'}</td><td>${u.activo ? badge('Activo', 'good') : badge('Desactivado', 'bad')}</td><td class="acts"><button class="btn sm" data-act="editUser" data-id="${u.id}">Editar</button></td></tr>`), '')}
 <div class="note small"><b>Roles.</b> Administrador: todo, incluido usuarios, configuración y respaldo. Contabilidad: todo menos usuarios, configuración y respaldo. Ventas: clientes, cotizaciones, facturas y consulta de inventario.</div>`;
 function userModal(id) {
   const u = id ? Store.col('users')[id] : {};
   openModal(id ? 'Editar usuario' : 'Nuevo usuario', `<div class="grid">${F('Nombre completo', 'nombre', u.nombre, { req: 1 })}${F('Usuario', 'usuario', u.usuario, { req: 1, attr: 'autocapitalize="none"' })}${F('Rol', 'rol', u.rol || 'vendedor', { type: 'select', opts: Object.entries(ROLES) })}
-  ${F(id ? 'Nueva contraseña (vacío = no cambiar)' : 'Contraseña', 'password', '', { type: 'password', req: !id, attr: 'autocomplete="new-password"' })}${F('Activo', 'activo', u.activo !== false, { type: 'check' })}</div>`, {
+  ${F(id ? 'Nueva contraseña (vacío = no cambiar)' : 'Contraseña', 'password', '', { type: 'password', req: !id, attr: 'autocomplete="new-password"' })}${F('Comisión sobre ventas cobradas (%)', 'comision', u.comision || '', { type: 'number', step: '0.01', min: 0, attr: 'max="100"' })}${F('Activo', 'activo', u.activo !== false, { type: 'check' })}</div>`, {
     onSave: async d => {
       const usr = d.usuario.trim().toLowerCase(); if (!/^[a-z0-9._-]{3,}$/.test(usr)) throw new Error('El usuario debe tener 3 o más letras, números, punto, guion o guion bajo.');
       if (vals('users').some(x => x.id !== id && x.usuario === usr)) throw new Error('Ese nombre de usuario ya existe.');
       if (d.password && d.password.length < 6) throw new Error('La contraseña debe tener al menos 6 caracteres.');
       const admins = vals('users').filter(x => x.rol === 'admin' && x.activo && x.id !== id); if (id && (d.rol !== 'admin' || !d.activo) && !admins.length) throw new Error('Debe quedar al menos un administrador activo.');
       if (id === S.user.id && !d.activo) throw new Error('No puedes desactivar tu propio usuario.');
-      let o; if (id) { o = cl(u); Object.assign(o, { usuario: usr, nombre: d.nombre.trim(), rol: d.rol, activo: d.activo }); if (d.password) { o.salt = uid() + uid(); o.hash = await hashPw(d.password, o.salt); } }
-      else o = await mkUser({ nombre: d.nombre, usuario: usr, password: d.password, rol: d.rol, activo: d.activo });
+      let o; if (id) { o = cl(u); Object.assign(o, { usuario: usr, nombre: d.nombre.trim(), rol: d.rol, activo: d.activo, comision: Math.max(0, Math.min(100, num(d.comision))) }); if (d.password) { o.salt = uid() + uid(); o.hash = await hashPw(d.password, o.salt); } }
+      else { o = await mkUser({ nombre: d.nombre, usuario: usr, password: d.password, rol: d.rol, activo: d.activo }); o.comision = Math.max(0, Math.min(100, num(d.comision))); }
       await Store.put('users', id || uid(), o); toast('Usuario guardado');
     }
   });
@@ -1989,6 +2130,27 @@ Object.assign(A, {
   }); }
 });
 
+Object.assign(A, {
+  vRango: t => { const td = today(), v = t.dataset.v; if (v === 'mes') { S.vDesde = td.slice(0, 7) + '-01'; S.vHasta = td; } else if (v === 'mesant') { const m = mesPrev(td.slice(0, 7)); S.vDesde = mesIni(m); S.vHasta = mesFin(m); } else if (v === 'anio') { S.vDesde = td.slice(0, 4) + '-01-01'; S.vHasta = td; } else { S.vDesde = '2000-01-01'; S.vHasta = td; } S.holdRender = false; render(); },
+  comDet: t => comDetModal(t.dataset.u),
+  impCli: () => impCliModal(),
+  impCliPlantilla: async () => { const rows = [['Nombre', 'Cédula', 'RUC', 'DV', 'Teléfono', 'Correo', 'Dirección', 'Contacto', 'Notas', 'Tipo'], ['Juan Pérez', '8-123-456', '', '', '6123-4567', 'juan@correo.com', 'Ciudad de David', '', '', 'Persona natural'], ['Imprenta Ejemplo, S.A.', '', '155-123-456', '12', '777-1234', 'compras@ejemplo.com', 'Panamá', 'María Gómez', '', 'Empresa']]; await saveFile('plantilla-clientes.csv', '\ufeff' + rows.map(r => r.map(csvCell).join(',')).join('\n')); }
+});
+/* ---- Instalar como app en el celular ---- */
+let deferredInstall = null;
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferredInstall = e; });
+window.addEventListener('appinstalled', () => { deferredInstall = null; try { render(); } catch (e) { } });
+const instOK = () => !inArtifact && (location.protocol === 'https:' || location.hostname === 'localhost') && 'serviceWorker' in navigator && !(window.matchMedia('(display-mode: standalone)').matches || navigator.standalone);
+const instBtn = cls => instOK() ? `<button type="button" ${cls ? `class="${cls}"` : ''} data-act="instalar">Instalar app</button>` : '';
+Object.assign(A, {
+  instalar: async () => {
+    if (deferredInstall) { const p = deferredInstall; deferredInstall = null; try { p.prompt(); await p.userChoice; } catch (e) { } return; }
+    const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
+    openModal('Instalar Prixma Art en el celular', ios
+      ? `<p style="margin:0">Abre esta página en <b>Safari</b>. Toca el botón <b>Compartir</b> (el cuadrado con una flecha hacia arriba) y elige <b>Añadir a pantalla de inicio</b>.</p><p class="muted small" style="margin:0">Después la abres desde el ícono, como cualquier app.</p>`
+      : `<p style="margin:0">En <b>Chrome</b> toca el menú <b>⋮</b> (arriba a la derecha) y elige <b>Instalar aplicación</b> o <b>Añadir a pantalla de inicio</b>.</p><p class="muted small" style="margin:0">Si no aparece la opción, recarga la página una vez y vuelve a intentar. Después la abres desde el ícono, como cualquier app.</p>`, { noFooter: true });
+  }
+});
 document.addEventListener('click', async e => {
   const t = e.target.closest('[data-act]'); if (!t) return; const fn = A[t.dataset.act]; if (!fn) return;
   { const G = { cotEstadoSet: 'cotizaciones', cotRenovar: 'cotizaciones', cotEliminar: 'cotizaciones', cotFacturar: 'cotizaciones', markPaid: 'facturas', abono: 'facturas', setEtapa: 'facturas', delFac: 'facturas', delNc: 'notas' }; if (G[t.dataset.act] && t.dataset.id && busyDoc(G[t.dataset.act], t.dataset.id)) return; }
@@ -2003,6 +2165,11 @@ function onField(e) {
   if (t.dataset && t.dataset.chg === 'anMes' && e.type === 'change') { if (/^\d{4}-\d{2}$/.test(t.value)) { S.anMes = t.value; S.holdRender = false; render(); } return; }
   if (t.id === 'cmpSel' && e.type === 'change') { S.cmp = t.value; S.holdRender = false; render(); return; }
   if (t.id === 'impYSel' && e.type === 'change') { S.impY = t.value; S.holdRender = false; render(); return; }
+  if (t.dataset && t.dataset.chg === 'vDesde' && e.type === 'change') { if (/^\d{4}-\d{2}-\d{2}$/.test(t.value)) { S.vDesde = t.value; if (S.vHasta && S.vHasta < t.value) S.vHasta = t.value; S.holdRender = false; render(); } return; }
+  if (t.dataset && t.dataset.chg === 'vHasta' && e.type === 'change') { if (/^\d{4}-\d{2}-\d{2}$/.test(t.value)) { S.vHasta = t.value; if (S.vDesde && S.vDesde > t.value) S.vDesde = t.value; S.holdRender = false; render(); } return; }
+  if (t.dataset && (t.dataset.chg === 'pyCobro' || t.dataset.chg === 'pyPago') && e.type === 'change') { S[t.dataset.chg] = Math.max(0, Math.min(180, Math.round(num(t.value)))); S.holdRender = false; render(); return; }
+  if (t.dataset && t.dataset.chg === 'pyOrd' && e.type === 'change') { S.pyOrd = t.checked; S.holdRender = false; render(); return; }
+  if (t.id === 'impCliFile' && e.type === 'change') { const f = t.files && t.files[0]; if (f) impCliLeer(f).then(impCliPreview).catch(er => merr(er.message || 'No se pudo leer el archivo')); return; }
   if (t.dataset && t.dataset.chg === 'anAnio' && e.type === 'change') { S.anAnio = t.value; S.holdRender = false; render(); return; }
   if (t.dataset && t.dataset.k && S.editor) return edSet(t, e);
   if (t.id === 'q') { S.q[S.view + ':' + curTab(S.view, '')] = t.value; S.lim = 0; clearTimeout(S.qT); S.qT = setTimeout(() => { const l = $('#list'); if (l && LISTS[S.view]) l.innerHTML = LISTS[S.view](); }, 160); return; }
