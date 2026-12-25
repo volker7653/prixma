@@ -151,6 +151,7 @@ td.acts .btn{margin-left:4px}
   .ov{position:static;background:none;padding:0;display:block}
   .md{box-shadow:none;width:auto;margin:0}
   .mb{padding:0}.paper{border:0;padding:0}
+  .recimg{max-height:none!important;max-width:100%}.pgb{page-break-after:always;break-after:page}.pgb:last-child{page-break-after:auto;break-after:auto}
 }
 @media (prefers-reduced-motion:no-preference){.t{animation:up .2s ease-out}@keyframes up{from{opacity:0;transform:translateY(8px)}}}
 .abar{height:8px;background:var(--line);border-radius:99px;overflow:hidden}.abar i{display:block;height:100%;background:var(--accent);border-radius:99px}.abar.good i{background:var(--good)}.abar.warn i{background:var(--warn)}.abar.bad i{background:var(--bad)}
@@ -266,7 +267,7 @@ const ROLES = { admin: 'Administrador', contador: 'Contabilidad', vendedor: 'Ven
 const ACCESS = {
   inicio: ['admin', 'contador', 'vendedor', 'colaborador'], ordenes: ['colaborador'], resumen: ['admin', 'contador', 'vendedor'], ventas: ['admin', 'contador', 'vendedor'], facturas: ['admin', 'contador', 'vendedor'], cotizaciones: ['admin', 'contador', 'vendedor'],
   notas: ['admin', 'contador'], clientes: ['admin', 'contador', 'vendedor'], inventario: ['admin', 'contador', 'vendedor'],
-  compras: ['admin', 'contador'], caja: ['admin', 'contador'], contabilidad: ['admin', 'contador'], analisis: ['admin', 'contador'],
+  compras: ['admin', 'contador'], compemp: ['admin', 'contador'], caja: ['admin', 'contador'], contabilidad: ['admin', 'contador'], analisis: ['admin', 'contador'],
   usuarios: ['admin'], config: ['admin'], respaldo: ['admin']
 };
 const can = v => !!S.user && (ACCESS[v] || []).includes(S.user.rol);
@@ -382,7 +383,7 @@ function bindAuth(first) {
 
 /* ============ cascarón ============ */
 const NAV = [['Ventas', [['inicio', 'Inicio'], ['resumen', 'Resumen'], ['ventas', 'Reporte de ventas'], ['facturas', 'Facturas'], ['cotizaciones', 'Cotizaciones'], ['notas', 'Notas de crédito'], ['clientes', 'Clientes']]],
-['Inventario', [['inventario', 'Inventario'], ['compras', 'Compras e insumos']]],
+['Inventario', [['inventario', 'Inventario'], ['compras', 'Compras e insumos'], ['compemp', 'Compras de la empresa']]],
 ['Finanzas', [['caja', 'Caja menuda'], ['contabilidad', 'Contabilidad'], ['analisis', 'Análisis financiero']]],
 ['Producción', [['ordenes', 'Órdenes de trabajo']]],
 ['Sistema', [['usuarios', 'Usuarios'], ['config', 'Configuración'], ['respaldo', 'Respaldo']]]];
@@ -741,7 +742,7 @@ async function saveFile(name, data) {
   const blob = new Blob([data]); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
 }
 const csvCell = v => { const s = String(v ?? ''); return /[",\n;]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
-const CSVF = { facturas: 'driveFacturas', cotizaciones: 'driveCotizaciones', notas: 'driveNotas', compras: 'driveCompras', caja: 'driveCaja', clientes: 'driveClientes', inventario: 'driveInventario', contabilidad: 'driveContabilidad', analisis: 'driveContabilidad', ventas: 'driveContabilidad' };
+const CSVF = { facturas: 'driveFacturas', cotizaciones: 'driveCotizaciones', notas: 'driveNotas', compras: 'driveCompras', caja: 'driveCaja', clientes: 'driveClientes', inventario: 'driveInventario', contabilidad: 'driveContabilidad', analisis: 'driveContabilidad', ventas: 'driveContabilidad', compemp: 'driveRecibidas' };
 async function toDriveCopy(fk, name, data, mime) {
   if (!fk || !canUp() || !cfg()[fk] || !cfg().driveAuto || S.noDrive) return;
   try { const r = await driveUpload(fk, name, toB64(typeof data === 'string' ? new TextEncoder().encode(data) : data), mime); toast('Copia guardada en Drive'); return r && r.payload && r.payload.id; } catch (e) { toast('No se guardó la copia en Drive: ' + mcpErr(e), 'bad'); }
@@ -860,7 +861,7 @@ VIEWS.resumen = () => {
 
 /* ---- Inicio limpio: logo y botones ---- */
 const HOME = [['ordenes', 'Órdenes de trabajo', 'Trabajos por hacer (sin precios)', 'var(--p1)'], ['facturas', 'Facturas', 'Emitir y consultar', 'var(--p1)'], ['cotizaciones', 'Cotizaciones', 'Presupuestos para clientes', 'var(--p1)'], ['cotizaciones', 'Órdenes de trabajo y proceso', 'Sin precios y con precios', 'var(--p1)', 'orden'], ['notas', 'Notas de crédito', 'Devoluciones y ajustes', 'var(--p1)'], ['clientes', 'Clientes', 'Cédula, RUC y historial', 'var(--p4)'],
-['inventario', 'Inventario', 'Agregar y ver existencias', 'var(--p3)'], ['compras', 'Compras e insumos', 'Proveedores y compras', 'var(--p3)'], ['caja', 'Caja menuda', 'Ingresos y gastos', 'var(--p2)'], ['contabilidad', 'Contabilidad', 'Diario, mayor y balances', 'var(--p2)'], ['analisis', 'Análisis financiero', 'Resultados, flujo, ITBMS y cierres', 'var(--p2)'],
+['inventario', 'Inventario', 'Agregar y ver existencias', 'var(--p3)'], ['compras', 'Compras e insumos', 'Proveedores y compras', 'var(--p3)'], ['compemp', 'Compras de la empresa', 'Facturas con foto para imprimir', 'var(--p3)'], ['caja', 'Caja menuda', 'Ingresos y gastos', 'var(--p2)'], ['contabilidad', 'Contabilidad', 'Diario, mayor y balances', 'var(--p2)'], ['analisis', 'Análisis financiero', 'Resultados, flujo, ITBMS y cierres', 'var(--p2)'],
 ['resumen', 'Resumen', 'Ventas del mes y alertas', 'var(--p4)'], ['ventas', 'Reporte de ventas', 'Ventas, clientes y comisiones', 'var(--p4)'], ['usuarios', 'Usuarios', 'Crear y administrar accesos', 'var(--accent)'], ['config', 'Configuración', 'Nombre, ITBMS y datos', 'var(--accent)'], ['respaldo', 'Respaldo', 'Copia y migración', 'var(--accent)']];
 VIEWS.ordenes = () => `${head('Órdenes de trabajo', 'Trabajos pendientes: solo cantidades y descripción, sin precios')}<div id="list">${LISTS.ordenes()}</div>`;
 LISTS.ordenes = () => {
@@ -1592,6 +1593,45 @@ function impCliPreview(R) {
   });
 }
 
+/* ---- Compras de la empresa: facturas de compras con foto, para consultar e imprimir ---- */
+const ceRango = () => { const t = today(); return [S.ceD || t.slice(0, 7) + '-01', S.ceH || t]; };
+const ceItems = () => { const [d0, d1] = ceRango(), q = Q(); return vals('recibidas').filter(x => x.fecha >= d0 && x.fecha <= d1 && (!q || qnorm([x.proveedor, x.nFactura, x.descripcion, x.numero, x.ruc].join(' ')).includes(q))).sort((a, b) => b.fecha.localeCompare(a.fecha) || String(b.numero).localeCompare(String(a.numero))); };
+const ceFoto = x => !!(x.foto || x.fotoId || x.fotoUrl);
+LISTS.compemp = () => {
+  const all = ceItems(), ok = all.filter(x => !x.anulada), tot = k => r2(ok.reduce((a, x) => a + num(x[k]), 0));
+  S.csv = [['Número', 'Fecha', 'Proveedor', 'RUC', 'N.º factura', 'Descripción', 'Categoría', 'Subtotal', 'ITBMS', 'Total', 'Estado', 'Foto'], ...all.map(x => [x.numero, x.fecha, x.proveedor, x.ruc || '', x.nFactura || '', x.descripcion || '', accName(x.categoria || '6201'), x.subtotal, x.itbms, x.total, x.anulada ? 'Anulada' : x.estadoPago === 'pendiente' ? 'Pendiente' : 'Pagada', ceFoto(x) ? 'Sí' : 'No']), ['', '', '', '', '', '', 'TOTAL', tot('subtotal'), tot('itbms'), tot('total'), '', '']]; S.csvName = 'compras-de-la-empresa';
+  const rows = all.map(x => `<tr style="${x.anulada ? 'opacity:.5;text-decoration:line-through' : ''}"><td>${fmtDate(x.fecha)}<div class="muted small">${esc(x.numero)}</div></td><td><b>${esc(x.proveedor)}</b><div class="muted small">${[x.nFactura && 'Fact. ' + esc(x.nFactura), x.ruc && 'RUC ' + esc(x.ruc), x.descripcion && esc(x.descripcion)].filter(Boolean).join(' · ')}</div></td><td>${esc(accName(x.categoria || '6201'))}</td><td class="n">${money(x.total)}<div class="muted small">ITBMS ${money(x.itbms)}</div></td><td>${x.anulada ? badge('Anulada', 'bad') : x.estadoPago === 'pendiente' ? badge('Pendiente', 'warn') : badge('Pagada', 'good')} ${ceFoto(x) ? badge('Con foto', 'good') : badge('Sin foto', '')}</td><td class="acts"><button class="btn sm" data-act="viewRec" data-id="${x.id}">Ver / Imprimir</button>${x.anulada ? '' : `<button class="btn sm" data-act="editRec" data-id="${x.id}">Editar</button>${x.estadoPago === 'pendiente' ? `<button class="btn sm" data-act="payRec" data-id="${x.id}">Pagar</button>` : ''}<button class="btn sm bad" data-act="voidRec" data-id="${x.id}">Anular</button>`}</td></tr>`);
+  if (ok.length) rows.push(`<tr><td colspan="3"><b>Totales (sin anuladas)</b></td><td class="n"><b>${money(tot('total'))}</b></td><td colspan="2"></td></tr>`);
+  return tableHTML([['Fecha'], ['Proveedor y detalle'], ['Categoría'], ['Total', 'n'], ['Estado'], ['']], rows, 'No hay compras en este período. Agrega la primera con “Nueva compra”.');
+};
+VIEWS.compemp = () => {
+  const [d0, d1] = ceRango(), q = Q(), base = vals('recibidas').filter(x => x.fecha >= d0 && x.fecha <= d1 && !x.anulada), sf = base.filter(x => !ceFoto(x)).length;
+  const ctl = `<div class="bar" style="flex-wrap:wrap;gap:8px"><label class="muted small" for="ce_d">Desde</label><input type="date" id="ce_d" data-chg="ceD" value="${d0}" style="width:auto"><label class="muted small" for="ce_h">Hasta</label><input type="date" id="ce_h" data-chg="ceH" value="${d1}" style="width:auto"><button type="button" class="btn sm" data-act="ceRango" data-v="mes">Este mes</button><button type="button" class="btn sm" data-act="ceRango" data-v="mesant">Mes anterior</button><button type="button" class="btn sm" data-act="ceRango" data-v="anio">Este año</button><button type="button" class="btn sm" data-act="ceRango" data-v="todo">Todo</button></div>`;
+  return `${head('Compras de la empresa', 'Facturas de las compras de la empresa, con su foto, para consultar e imprimir cuando las necesites', `<button class="btn pri" data-act="newRec">Nueva compra</button><button class="btn" data-act="ceListado">Imprimir listado</button><button class="btn" data-act="ceFotos">Imprimir con fotos</button><button class="btn" data-act="csv">Descargar CSV</button>`)}<div class="tiles"><div class="tile"><span>Compras del período</span><b>${money(r2(base.reduce((a, x) => a + num(x.total), 0)))}</b><small>${base.length} factura(s)</small></div><div class="tile"><span>ITBMS pagado</span><b>${money(r2(base.reduce((a, x) => a + num(x.itbms), 0)))}</b><small>Crédito fiscal</small></div><div class="tile"><span>Sin foto</span><b style="color:${sf ? 'var(--warn)' : 'var(--good)'}">${sf}</b><small>${sf ? 'Edita y agrega la foto' : 'Todas tienen foto'}</small></div></div>${ctl}${searchBar('Buscar por proveedor, factura, descripción o RUC')}<div id="list">${LISTS.compemp()}</div>`;
+};
+function ceListado() {
+  const [d0, d1] = ceRango(), all = ceItems().filter(x => !x.anulada), tot = k => r2(all.reduce((a, x) => a + num(x[k]), 0));
+  openModal('Compras de la empresa', `<div class="dbar noprint"><button type="button" class="btn pri" data-act="print">Imprimir</button></div><h2 style="margin:0">${esc(cfg().empresa)} · Compras de la empresa</h2><div class="muted">Del ${fmtDate(d0)} al ${fmtDate(d1)} · ${all.length} factura(s)</div><div class="tw"><table><thead><tr><th>Fecha</th><th>Proveedor</th><th>Factura</th><th>Categoría</th><th class="n">Subtotal</th><th class="n">ITBMS</th><th class="n">Total</th><th>Estado</th></tr></thead><tbody>${all.slice().reverse().map(x => `<tr><td>${fmtDate(x.fecha)}</td><td>${esc(x.proveedor)}${x.ruc ? '<div class="muted small">RUC ' + esc(x.ruc) + '</div>' : ''}</td><td>${esc(x.nFactura || x.numero)}</td><td>${esc(accName(x.categoria || '6201'))}</td><td class="n">${money(x.subtotal)}</td><td class="n">${money(x.itbms)}</td><td class="n">${money(x.total)}</td><td>${x.estadoPago === 'pendiente' ? 'Pendiente' : 'Pagada'}</td></tr>`).join('') || '<tr><td colspan="8" class="muted">No hay compras en este período.</td></tr>'}<tr><td colspan="4"><b>Totales</b></td><td class="n"><b>${money(tot('subtotal'))}</b></td><td class="n"><b>${money(tot('itbms'))}</b></td><td class="n"><b>${money(tot('total'))}</b></td><td></td></tr></tbody></table></div>`, { wide: true, noFooter: true, noFocus: true });
+}
+function ceFotos() {
+  const [d0, d1] = ceRango(), all = ceItems().filter(x => !x.anulada).slice().reverse(), lim = 60, list = all.slice(0, lim);
+  openModal('Compras con foto', `<div class="dbar noprint"><button type="button" class="btn pri" id="ce_print" data-act="print" disabled>Imprimir</button><span class="muted small" id="ce_prog">Cargando fotos…</span></div><div id="ce_all"></div>${all.length > lim ? `<p class="muted small noprint">Se muestran las primeras ${lim} de ${all.length}. Acorta el período para imprimir el resto.</p>` : ''}`, {
+    wide: true, noFooter: true, noFocus: true, onOpen: async () => {
+      const box = document.getElementById('ce_all'); let n = 0;
+      for (const x of list) {
+        let src = x.foto || '';
+        if (!src && x.fotoId && isDrive()) { try { const b = await (await gfetch(`/drive/v3/files/${x.fotoId}?alt=media&supportsAllDrives=true`)).blob(); src = URL.createObjectURL(b); } catch (e) { src = ''; } }
+        if (!document.getElementById('ce_all')) return;
+        const sec = document.createElement('section'); sec.className = 'pgb';
+        sec.innerHTML = `<h3 style="margin:0">${esc(x.proveedor)} · ${money(x.total)}</h3><div class="muted small">${esc(cfg().empresa)} · ${esc(x.numero)} · ${fmtDate(x.fecha)}${x.nFactura ? ' · Fact. ' + esc(x.nFactura) : ''}${x.ruc ? ' · RUC ' + esc(x.ruc) : ''} · ${x.estadoPago === 'pendiente' ? 'Pendiente de pago' : 'Pagada'}${x.descripcion ? ' · ' + esc(x.descripcion) : ''}</div>`;
+        if (src) { const im = new Image(); im.className = 'recimg'; im.alt = 'Foto de la factura'; im.src = src; sec.appendChild(im); } else sec.insertAdjacentHTML('beforeend', '<p class="muted">Sin foto.</p>');
+        box.appendChild(sec); n++; const pg = document.getElementById('ce_prog'); if (pg) pg.textContent = `Cargadas ${n} de ${list.length}`;
+      }
+      const pg = document.getElementById('ce_prog'), pb = document.getElementById('ce_print'); if (pb) pb.disabled = false; if (pg) pg.textContent = list.length ? `${list.length} factura(s) listas para imprimir, una por página.` : 'No hay compras en este período.';
+    }
+  });
+}
+
 /* ---- Análisis financiero ---- */
 const MESC = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
 const anMes = () => S.anMes || today().slice(0, 7);
@@ -1823,7 +1863,7 @@ function recView(id) {
   const x = Store.col('recibidas')[id]; if (!x) return;
   const link = /^https:\/\//.test(x.fotoUrl || '') ? `<p style="margin:0"><a href="${esc(x.fotoUrl)}" target="_blank" rel="noopener">Abrir la foto en Drive</a></p>` : '';
   const foto = x.foto ? `<img class="recimg" src="${x.foto}" alt="Foto de la factura">` : x.fotoId ? `<div id="recfoto" class="muted">Cargando foto…</div>` : '<p class="muted">Esta factura no tiene foto.</p>';
-  openModal(`Factura recibida ${x.numero}`, `<div class="muted">A nombre de <b>${esc(x.anombre || cfg().empresa)}</b> · ${fmtDate(x.fecha)}${x.anulada ? ' · ANULADA' : ''}</div><table style="min-width:0"><tbody><tr><td>Proveedor</td><td>${esc(x.proveedor)}${x.ruc ? ' · RUC ' + esc(x.ruc) : ''}</td></tr><tr><td>N.º de factura</td><td>${esc(x.nFactura || '—')}</td></tr><tr><td>Descripción</td><td>${esc(x.descripcion || '—')}</td></tr><tr><td>Categoría</td><td>${esc(accName(x.categoria || '6201'))}</td></tr><tr><td>Subtotal</td><td class="n">${money(x.subtotal)}</td></tr><tr><td>ITBMS</td><td class="n">${money(x.itbms)}</td></tr><tr><td><b>Total</b></td><td class="n"><b>${money(x.total)}</b></td></tr><tr><td>Estado</td><td>${x.estadoPago === 'pendiente' ? 'Pendiente de pago' : 'Pagada' + (x.fechaPago ? ' el ' + fmtDate(x.fechaPago) : '')}</td></tr></tbody></table>${foto}${link}`, {
+  openModal(`Factura recibida ${x.numero}`, `<div class="dbar noprint"><button type="button" class="btn pri" data-act="print">Imprimir</button></div><h3 style="margin:0">${esc(cfg().empresa)} · Compra ${esc(x.numero)}</h3><div class="muted">A nombre de <b>${esc(x.anombre || cfg().empresa)}</b> · ${fmtDate(x.fecha)}${x.anulada ? ' · ANULADA' : ''}</div><table style="min-width:0"><tbody><tr><td>Proveedor</td><td>${esc(x.proveedor)}${x.ruc ? ' · RUC ' + esc(x.ruc) : ''}</td></tr><tr><td>N.º de factura</td><td>${esc(x.nFactura || '—')}</td></tr><tr><td>Descripción</td><td>${esc(x.descripcion || '—')}</td></tr><tr><td>Categoría</td><td>${esc(accName(x.categoria || '6201'))}</td></tr><tr><td>Subtotal</td><td class="n">${money(x.subtotal)}</td></tr><tr><td>ITBMS</td><td class="n">${money(x.itbms)}</td></tr><tr><td><b>Total</b></td><td class="n"><b>${money(x.total)}</b></td></tr><tr><td>Estado</td><td>${x.estadoPago === 'pendiente' ? 'Pendiente de pago' : 'Pagada' + (x.fechaPago ? ' el ' + fmtDate(x.fechaPago) : '')}</td></tr></tbody></table>${foto}${link}`, {
     wide: true, noFooter: true, noFocus: true, onOpen: async () => {
       const el = document.getElementById('recfoto'); if (!el) return;
       if (!isDrive()) { el.textContent = 'La foto está en Drive. Usa el enlace para abrirla.'; return; }
@@ -2153,6 +2193,10 @@ Object.assign(A, {
       : `<p style="margin:0">En <b>Chrome</b> toca el menú <b>⋮</b> (arriba a la derecha) y elige <b>Instalar aplicación</b> o <b>Añadir a pantalla de inicio</b>.</p><p class="muted small" style="margin:0">Si no aparece la opción, recarga la página una vez y vuelve a intentar. Después la abres desde el ícono, como cualquier app.</p>`, { noFooter: true });
   }
 });
+Object.assign(A, {
+  ceRango: t => { const td = today(), v = t.dataset.v; if (v === 'mes') { S.ceD = td.slice(0, 7) + '-01'; S.ceH = td; } else if (v === 'mesant') { const m = mesPrev(td.slice(0, 7)); S.ceD = mesIni(m); S.ceH = mesFin(m); } else if (v === 'anio') { S.ceD = td.slice(0, 4) + '-01-01'; S.ceH = td; } else { S.ceD = '2000-01-01'; S.ceH = td; } S.holdRender = false; render(); },
+  ceListado: () => ceListado(), ceFotos: () => ceFotos()
+});
 document.addEventListener('click', async e => {
   const t = e.target.closest('[data-act]'); if (!t) return; const fn = A[t.dataset.act]; if (!fn) return;
   { const G = { cotEstadoSet: 'cotizaciones', cotRenovar: 'cotizaciones', cotEliminar: 'cotizaciones', cotFacturar: 'cotizaciones', markPaid: 'facturas', abono: 'facturas', setEtapa: 'facturas', delFac: 'facturas', delNc: 'notas' }; if (G[t.dataset.act] && t.dataset.id && busyDoc(G[t.dataset.act], t.dataset.id)) return; }
@@ -2167,6 +2211,8 @@ function onField(e) {
   if (t.dataset && t.dataset.chg === 'anMes' && e.type === 'change') { if (/^\d{4}-\d{2}$/.test(t.value)) { S.anMes = t.value; S.holdRender = false; render(); } return; }
   if (t.id === 'cmpSel' && e.type === 'change') { S.cmp = t.value; S.holdRender = false; render(); return; }
   if (t.id === 'impYSel' && e.type === 'change') { S.impY = t.value; S.holdRender = false; render(); return; }
+  if (t.dataset && t.dataset.chg === 'ceD' && e.type === 'change') { if (/^\d{4}-\d{2}-\d{2}$/.test(t.value)) { S.ceD = t.value; if (S.ceH && S.ceH < t.value) S.ceH = t.value; S.holdRender = false; render(); } return; }
+  if (t.dataset && t.dataset.chg === 'ceH' && e.type === 'change') { if (/^\d{4}-\d{2}-\d{2}$/.test(t.value)) { S.ceH = t.value; if (S.ceD && S.ceD > t.value) S.ceD = t.value; S.holdRender = false; render(); } return; }
   if (t.dataset && t.dataset.chg === 'vDesde' && e.type === 'change') { if (/^\d{4}-\d{2}-\d{2}$/.test(t.value)) { S.vDesde = t.value; if (S.vHasta && S.vHasta < t.value) S.vHasta = t.value; S.holdRender = false; render(); } return; }
   if (t.dataset && t.dataset.chg === 'vHasta' && e.type === 'change') { if (/^\d{4}-\d{2}-\d{2}$/.test(t.value)) { S.vHasta = t.value; if (S.vDesde && S.vDesde > t.value) S.vDesde = t.value; S.holdRender = false; render(); } return; }
   if (t.dataset && (t.dataset.chg === 'pyCobro' || t.dataset.chg === 'pyPago') && e.type === 'change') { S[t.dataset.chg] = Math.max(0, Math.min(180, Math.round(num(t.value)))); S.holdRender = false; render(); return; }
