@@ -265,7 +265,7 @@ const DEF = { empresa: 'Prixma Art', sistema: 'Prixma Art', ruc: '', dv: '', dir
 const cfg = () => Object.assign({}, DEF, Store.col('settings').main || {});
 const ROLES = { admin: 'Administrador', contador: 'Contabilidad', vendedor: 'Ventas', colaborador: 'Colaborador (solo órdenes de trabajo)' };
 const ACCESS = {
-  inicio: ['admin', 'contador', 'vendedor', 'colaborador'], ordenes: ['colaborador'], resumen: ['admin', 'contador', 'vendedor'], ventas: ['admin', 'contador', 'vendedor'], facturas: ['admin', 'contador', 'vendedor'], cotizaciones: ['admin', 'contador', 'vendedor'],
+  inicio: ['admin', 'contador', 'vendedor', 'colaborador'], ordenes: ['colaborador'], resumen: ['admin', 'contador', 'vendedor'], ventas: ['admin', 'contador', 'vendedor'], facturas: ['admin', 'contador', 'vendedor'], cotizaciones: ['admin', 'contador', 'vendedor'], solicitudes: ['admin', 'contador', 'vendedor'],
   notas: ['admin', 'contador'], clientes: ['admin', 'contador', 'vendedor'], inventario: ['admin', 'contador', 'vendedor'],
   compras: ['admin', 'contador'], compemp: ['admin', 'contador'], caja: ['admin', 'contador'], contabilidad: ['admin', 'contador'], analisis: ['admin', 'contador'],
   usuarios: ['admin'], config: ['admin'], respaldo: ['admin']
@@ -382,7 +382,7 @@ function bindAuth(first) {
 }
 
 /* ============ cascarón ============ */
-const NAV = [['Ventas', [['inicio', 'Inicio'], ['resumen', 'Resumen'], ['ventas', 'Reporte de ventas'], ['facturas', 'Facturas'], ['cotizaciones', 'Cotizaciones'], ['notas', 'Notas de crédito'], ['clientes', 'Clientes']]],
+const NAV = [['Ventas', [['inicio', 'Inicio'], ['resumen', 'Resumen'], ['ventas', 'Reporte de ventas'], ['facturas', 'Facturas'], ['cotizaciones', 'Cotizaciones'], ['solicitudes', 'Cotización en línea'], ['notas', 'Notas de crédito'], ['clientes', 'Clientes']]],
 ['Inventario', [['inventario', 'Inventario'], ['compras', 'Compras e insumos'], ['compemp', 'Compras de la empresa']]],
 ['Finanzas', [['caja', 'Caja menuda'], ['contabilidad', 'Contabilidad'], ['analisis', 'Análisis financiero']]],
 ['Producción', [['ordenes', 'Órdenes de trabajo']]],
@@ -631,7 +631,8 @@ async function edSave() {
         const n = (await cotTomar('COT_libres')) || await Store.nextNum('COT'); const nCli = d.clienteId ? ((await cotTomar('cli_' + d.clienteId + '_COT_libres')) || await Store.nextNum('cli_' + d.clienteId + '_COT')) : null;
         doc = { numero: c.pCot + pad(n), nCliente: nCli, clienteId: d.clienteId || '', cli: cliSnap(d.clienteId), fecha: d.fecha, ts: Date.now(), lineas, subtotal: t.subtotal, itbms: t.itbms, total: t.total, descPct: dpct, descuento: t.descuento, validez: d.validez, entrega: d.entrega || '', atencion: (d.atencion || '').trim(), descripcion: (d.descripcion || '').trim(), notas: d.notas || '', modoPrecio: 'mas', estado: 'pendiente', usuario: user };
       }
-      await Store.put('cotizaciones', id, doc); toast(`Cotización ${doc.numero} guardada`); S.editor = null; S.view = 'cotizaciones'; S.stale = false; render(); if (!ed.id) { viewDoc('cotizacion', id); autoArchive('cotizacion', id); }
+      if (d.solicitudId) doc.solicitudId = d.solicitudId;
+      await Store.put('cotizaciones', id, doc); if (d.solicitudId) { try { await solPatch(d.solicitudId, 'cotizada', { cotizacion: doc.numero }); } catch (e) { } } toast(`Cotización ${doc.numero} guardada`); S.editor = null; S.view = 'cotizaciones'; S.stale = false; render(); if (!ed.id) { viewDoc('cotizacion', id); autoArchive('cotizacion', id); }
     } else {
       cierreOk(d.fecha); const n = await Store.nextNum('COMP'); const numero = c.pCom + pad(n); const id = uid(); const pv = Store.col('proveedores')[d.proveedorId];
       const doc = { numero, proveedorId: d.proveedorId || '', prov: pv ? { nombre: pv.nombre, ruc: pv.ruc || '', dv: pv.dv || '' } : { nombre: 'Sin proveedor' }, nFactura: d.nFactura || '', fecha: d.fecha, ts: Date.now(), lineas, subtotal: t.subtotal, itbms: t.itbms, total: t.total, estadoPago: d.estadoPago, notas: d.notas || '', usuario: user, anulada: false };
@@ -860,7 +861,7 @@ VIEWS.resumen = () => {
 };
 
 /* ---- Inicio limpio: logo y botones ---- */
-const HOME = [['ordenes', 'Órdenes de trabajo', 'Trabajos por hacer (sin precios)', 'var(--p1)'], ['facturas', 'Facturas', 'Emitir y consultar', 'var(--p1)'], ['cotizaciones', 'Cotizaciones', 'Presupuestos para clientes', 'var(--p1)'], ['cotizaciones', 'Órdenes de trabajo y proceso', 'Sin precios y con precios', 'var(--p1)', 'orden'], ['notas', 'Notas de crédito', 'Devoluciones y ajustes', 'var(--p1)'], ['clientes', 'Clientes', 'Cédula, RUC y historial', 'var(--p4)'],
+const HOME = [['ordenes', 'Órdenes de trabajo', 'Trabajos por hacer (sin precios)', 'var(--p1)'], ['facturas', 'Facturas', 'Emitir y consultar', 'var(--p1)'], ['cotizaciones', 'Cotizaciones', 'Presupuestos para clientes', 'var(--p1)'], ['solicitudes', 'Cotización en línea', 'Pedidos de tus clientes por internet', 'var(--p1)'], ['cotizaciones', 'Órdenes de trabajo y proceso', 'Sin precios y con precios', 'var(--p1)', 'orden'], ['notas', 'Notas de crédito', 'Devoluciones y ajustes', 'var(--p1)'], ['clientes', 'Clientes', 'Cédula, RUC y historial', 'var(--p4)'],
 ['inventario', 'Inventario', 'Agregar y ver existencias', 'var(--p3)'], ['compras', 'Compras e insumos', 'Proveedores y compras', 'var(--p3)'], ['compemp', 'Compras de la empresa', 'Facturas con foto para imprimir', 'var(--p3)'], ['caja', 'Caja menuda', 'Ingresos y gastos', 'var(--p2)'], ['contabilidad', 'Contabilidad', 'Diario, mayor y balances', 'var(--p2)'], ['analisis', 'Análisis financiero', 'Resultados, flujo, ITBMS y cierres', 'var(--p2)'],
 ['resumen', 'Resumen', 'Ventas del mes y alertas', 'var(--p4)'], ['ventas', 'Reporte de ventas', 'Ventas, clientes y comisiones', 'var(--p4)'], ['usuarios', 'Usuarios', 'Crear y administrar accesos', 'var(--accent)'], ['config', 'Configuración', 'Nombre, ITBMS y datos', 'var(--accent)'], ['respaldo', 'Respaldo', 'Copia y migración', 'var(--accent)']];
 VIEWS.ordenes = () => `${head('Órdenes de trabajo', 'Trabajos pendientes: solo cantidades y descripción, sin precios')}<div id="list">${LISTS.ordenes()}</div>`;
@@ -915,6 +916,7 @@ function avisosHTML() {
     const por = vals('cotizaciones').filter(c => c.estado === 'pendiente' && !cotVencida(c) && addDaysISO(c.fecha, 15) <= addDaysISO(t, 3)).length; if (por) A_.push(['warn', `${por} cotización(es) vencen en 3 días o menos`, 'cotizaciones', 'vigentes']);
     const ve = vals('cotizaciones').filter(cotVencida).length; if (ve) A_.push(['warn', `${ve} cotización(es) vencida(s)`, 'cotizaciones', 'vencidas']);
     const ov = ords.filter(ordVencida).length; if (ov) A_.push(['warn', `${ov} orden(es) con más de 15 días sin facturar`, 'cotizaciones', 'orden']);
+    if (solOK() && can('solicitudes')) { solEnsure(); if (S.solN) A_.push(['warn', `${S.solN} solicitud(es) de cotización en línea sin atender`, 'solicitudes', 'nuevas']); }
     if (can('analisis')) presAlertas().forEach(a => A_.push([a[0], 'Presupuesto · ' + a[1], 'analisis', 'presup']));
     if (can('analisis')) { try { const pc = proyCaja(journal()); if (pc.min.saldo < 0) A_.push(['bad', `Proyección de caja: podría quedar en negativo la semana del ${fmtDate(pc.min.ini)} (${money(pc.min.saldo)})`, 'analisis', 'proy']); } catch (e) { } }
     const low = vals('productos').filter(p => p.activo !== false && p.tipo !== 'servicio' && (p.stock || 0) <= (p.minimo || 0)).length; if (low) A_.push(['warn', `${low} producto(s) con stock bajo`, 'inventario', '']);
@@ -926,7 +928,7 @@ VIEWS.inicio = () => {
   const c = cfg();
   return `<div class="home"><div class="hbar"><span><b>${esc(S.user.nombre)}</b> · ${ROLES[S.user.rol]}</span><button type="button" class="btn sm" data-act="myPw">Contraseña</button>${instBtn('btn sm')}<button type="button" class="btn sm" data-act="logout">Salir</button><span class="net ${Store.db ? '' : 'loc'}">${Store.db ? 'En línea' : 'Local'}</span></div>
   <div class="hero">${logoImg('logo-hero')}<h1 class="sr">${esc(c.sistema)}</h1>${c.empresa !== c.sistema ? `<p>${esc(c.empresa)}</p>` : ''}
-  ${S.user.rol === 'colaborador' ? '' : '<div class="hgo"><button type="button" class="btn pri" data-act="newFac">Nueva factura</button><button type="button" class="btn" data-act="newCot">Nueva cotización</button><button type="button" class="btn" data-act="go" data-v="cotizaciones" data-tab="orden">Órdenes de trabajo y proceso</button></div>'}</div>
+  ${S.user.rol === 'colaborador' ? '' : `<div class="hgo"><button type="button" class="btn pri" data-act="newFac">Nueva factura</button><button type="button" class="btn" data-act="newCot">Nueva cotización</button>${solOK() ? `<button type="button" class="btn" data-act="go" data-v="solicitudes">Cotización en línea${S.solN ? ' (' + S.solN + ')' : ''}</button>` : ''}<button type="button" class="btn" data-act="go" data-v="cotizaciones" data-tab="orden">Órdenes de trabajo y proceso</button></div>`}</div>
   ${avisosHTML()}<div class="hgrid">${HOME.filter(h => can(h[0])).map(h => `<button type="button" class="hb" style="--c:${h[3]}" data-act="go" data-v="${h[0]}" ${h[4] ? `data-tab="${h[4]}"` : 'data-tab="vigentes"'}><b>${h[1]}</b><span>${h[2]}</span></button>`).join('')}</div></div>`;
 };
 
@@ -1070,7 +1072,7 @@ LISTS.cotizaciones = () => { const q = Q(), est = S.q.cotEst || '', tab = curTab
   S.csv = [['Fecha', 'Número', 'N.º del cliente', 'Cliente', 'Cédula', 'RUC', 'Subtotal', 'ITBMS', 'Total', 'Estado'], ...arr.map(c => [c.fecha, c.numero, c.nCliente || '', c.cli.nombre, c.cli.cedula || '', c.cli.ruc || '', c.subtotal, c.itbms, c.total, c.estado])]; S.csvName = 'consulta-cotizaciones';
   const rows = arr.map(c => `<tr><td><a href="#" data-act="view" data-kind="cotizacion" data-id="${c.id}"><b>${esc(c.numero)}</b></a>${lockBadge('cotizaciones', c.id)}${c.nCliente ? `<div class="muted small">n.º ${c.nCliente} del cliente</div>` : ''}</td><td>${fmtDate(c.fecha)}</td><td>${esc(c.cli.nombre)}</td><td class="n">${money(c.total)}</td>
   <td>${c.estado === 'facturada' ? badge('Facturada ' + (c.facturaNumero || '')) : `<select data-chg="cotEstado" data-id="${c.id}" aria-label="Estado" style="width:auto"><option value="pendiente" ${c.estado === 'pendiente' ? 'selected' : ''}>Pendiente</option><option value="orden" ${cotEtapa(c) === 'orden' ? 'selected' : ''}>Orden de trabajo / proceso</option><option value="rechazada" ${c.estado === 'rechazada' ? 'selected' : ''}>Rechazada</option><option value="facturar">→ Pasar a factura</option></select>${cotEtapa(c) === 'orden' ? '<div style="margin-top:4px">' + faseBadge(c) + '</div>' : ''}`}</td>
-  <td class="acts"><button class="btn sm" data-act="view" data-kind="cotizacion" data-id="${c.id}">Ver / PDF</button><button class="btn sm" data-act="cotOrden" data-id="${c.id}">Orden de trabajo</button><button class="btn sm" data-act="cotProc" data-id="${c.id}">Orden de proceso</button>${c.estado !== 'facturada' ? `<button class="btn sm" data-act="editCot" data-id="${c.id}">Editar</button>${venc ? `<button class="btn sm" data-act="cotRenovar" data-id="${c.id}">Renovar: volver a vigente</button><button class="btn sm pri" data-act="cotEstadoSet" data-v="orden" data-id="${c.id}">Aprobar: pasar a orden</button>` : cotEtapa(c) === 'otra' ? (c.estado === 'pendiente' ? `<button class="btn sm" data-act="cotEstadoSet" data-v="orden" data-id="${c.id}">Aprobar: pasar a orden</button>` : '') : `<button class="btn sm" data-act="ordSeg" data-id="${c.id}">Estado y detalles</button>${c.fase === 'listo' ? `<button class="btn sm" data-act="avisoCli" data-id="${c.id}">${(c.avisos || []).length ? 'Avisar de nuevo' : 'Avisar al cliente'}</button>` : ''}<button class="btn sm pri" data-act="cotFacturar" data-id="${c.id}">Concluida: facturar</button>`}` : ''}${c.estado !== 'facturada' ? `<button class="btn sm bad" data-act="cotEliminar" data-id="${c.id}">Eliminar</button>` : ''}</td></tr>`);
+  <td class="acts"><button class="btn sm" data-act="view" data-kind="cotizacion" data-id="${c.id}">Ver / PDF</button>${c.solicitudId && can('solicitudes') ? `<button class="btn sm" data-act="solVer" data-id="${c.solicitudId}">Archivos del cliente</button>` : ''}<button class="btn sm" data-act="cotOrden" data-id="${c.id}">Orden de trabajo</button><button class="btn sm" data-act="cotProc" data-id="${c.id}">Orden de proceso</button>${c.estado !== 'facturada' ? `<button class="btn sm" data-act="editCot" data-id="${c.id}">Editar</button>${venc ? `<button class="btn sm" data-act="cotRenovar" data-id="${c.id}">Renovar: volver a vigente</button><button class="btn sm pri" data-act="cotEstadoSet" data-v="orden" data-id="${c.id}">Aprobar: pasar a orden</button>` : cotEtapa(c) === 'otra' ? (c.estado === 'pendiente' ? `<button class="btn sm" data-act="cotEstadoSet" data-v="orden" data-id="${c.id}">Aprobar: pasar a orden</button>` : '') : `<button class="btn sm" data-act="ordSeg" data-id="${c.id}">Estado y detalles</button>${c.fase === 'listo' ? `<button class="btn sm" data-act="avisoCli" data-id="${c.id}">${(c.avisos || []).length ? 'Avisar de nuevo' : 'Avisar al cliente'}</button>` : ''}<button class="btn sm pri" data-act="cotFacturar" data-id="${c.id}">Concluida: facturar</button>`}` : ''}${c.estado !== 'facturada' ? `<button class="btn sm bad" data-act="cotEliminar" data-id="${c.id}">Eliminar</button>` : ''}</td></tr>`);
   const cp = vals('cotizaciones').filter(c => c.estado === 'pendiente' && !cotVencida(c)), co = vals('cotizaciones').filter(c => cotEtapa(c) === 'orden'), cv = vals('cotizaciones').filter(cotVencida);
   return `<div class="tiles">${tile('cot:pend', 'cotizacion', 'Cotizaciones pendientes', cp, `<span>Cotizaciones pendientes</span><b>${cp.length}</b>`)}${tile('cot:ord', 'cotizacion', 'Órdenes de trabajo', co, `<span>Órdenes de trabajo</span><b>${co.length}</b>`)}${venc ? '' : tile('cot:venc', 'cotizacion', 'Cotizaciones vencidas', cv, `<span>Vencidas (más de 15 días)</span><b>${cv.length}</b>`)}</div><p class="muted small" style="margin:0">${venc ? 'Cotizaciones pendientes con más de 15 días. Puedes renovarlas (fecha de hoy), verlas o eliminarlas.' : 'Las pendientes con más de 15 días pasan solas a “Vencidas”.'}</p>` + tableHTML([['Número'], ['Fecha'], ['Cliente'], ['Total', 'n'], ['Estado'], ['']], rows, 'No hay cotizaciones con ese filtro.'); };
 VIEWS.cotizaciones = () => S.editor && S.editor.kind === 'cotizacion' ? editorHTML() : `${head('Cotizaciones', 'Flujo: cotización → orden (de trabajo sin precios y de proceso con precios) → factura. Puedes editar mientras no esté facturada', `<button class="btn" data-act="csv">Descargar consulta (CSV)</button><button class="btn pri" data-act="newCot">Nueva cotización</button>`)}${tabsHTML('cotizaciones', [['vigentes', 'Cotizaciones'], ['orden', 'Órdenes de trabajo y proceso'], ['vencidas', 'Cotizaciones vencidas']])}${rngBar('cotizaciones')}${searchBar('Buscar por número, cliente, cédula o RUC', `<select id="cotEst" aria-label="Estado"><option value="">Todos los estados</option>${['pendiente', 'aceptada', 'rechazada', 'facturada'].map(e => `<option value="${e}" ${S.q.cotEst === e ? 'selected' : ''}>${CEST[e][0]}</option>`).join('')}</select>`)}<div id="list">${LISTS.cotizaciones()}</div>`;
@@ -2196,6 +2198,116 @@ Object.assign(A, {
 Object.assign(A, {
   ceRango: t => { const td = today(), v = t.dataset.v; if (v === 'mes') { S.ceD = td.slice(0, 7) + '-01'; S.ceH = td; } else if (v === 'mesant') { const m = mesPrev(td.slice(0, 7)); S.ceD = mesIni(m); S.ceH = mesFin(m); } else if (v === 'anio') { S.ceD = td.slice(0, 4) + '-01-01'; S.ceH = td; } else { S.ceD = '2000-01-01'; S.ceH = td; } S.holdRender = false; render(); },
   ceListado: () => ceListado(), ceFotos: () => ceFotos()
+});
+/* ---- Cotización en línea: solicitudes que los clientes envían desde el enlace público ---- */
+const SOL_URL = 'https://volker7653.github.io/prixma/cotizar/';
+const SOL_SQL = `create table if not exists public.solicitudes (
+  id uuid primary key,
+  creada timestamptz not null default now(),
+  estado text not null default 'nueva',
+  datos jsonb not null
+);
+alter table public.solicitudes enable row level security;
+grant usage on schema public to anon, authenticated;
+grant insert on public.solicitudes to anon;
+grant select, update, delete on public.solicitudes to authenticated;
+drop policy if exists "clientes envian" on public.solicitudes;
+create policy "clientes envian" on public.solicitudes for insert to anon with check (estado = 'nueva' and pg_column_size(datos) < 30000);
+drop policy if exists "equipo ve" on public.solicitudes;
+create policy "equipo ve" on public.solicitudes for select to authenticated using (true);
+drop policy if exists "equipo actualiza" on public.solicitudes;
+create policy "equipo actualiza" on public.solicitudes for update to authenticated using (true) with check (true);
+drop policy if exists "equipo borra" on public.solicitudes;
+create policy "equipo borra" on public.solicitudes for delete to authenticated using (true);
+
+insert into storage.buckets (id, name, public, file_size_limit)
+values ('solicitudes', 'solicitudes', false, 10485760)
+on conflict (id) do update set file_size_limit = 10485760, public = false;
+drop policy if exists "clientes suben archivos" on storage.objects;
+create policy "clientes suben archivos" on storage.objects for insert to anon with check (bucket_id = 'solicitudes');
+drop policy if exists "equipo ve archivos" on storage.objects;
+create policy "equipo ve archivos" on storage.objects for select to authenticated using (bucket_id = 'solicitudes');
+drop policy if exists "equipo borra archivos" on storage.objects;
+create policy "equipo borra archivos" on storage.objects for delete to authenticated using (bucket_id = 'solicitudes');`;
+const solOK = () => typeof sbfetch === 'function';
+const solRef = s => String(s.id).slice(0, 8).toUpperCase();
+const solFecha = iso => { try { return new Date(iso).toLocaleString('es-PA', { timeZone: 'America/Panama', dateStyle: 'short', timeStyle: 'short' }); } catch (e) { return String(iso || ''); } };
+const solEst = e => e === 'cotizada' ? badge('Cotizada', 'good') : e === 'descartada' ? badge('Descartada', 'bad') : badge('Nueva', 'warn');
+async function solLoad() {
+  if (!solOK()) return;
+  try {
+    const rows = await (await sbfetch('/rest/v1/solicitudes?select=id,creada,estado,datos&order=creada.desc&limit=300')).json();
+    const sig = rows.map(x => x.id + x.estado).join('|'); const ch = sig !== S.solSig; S.sol = rows; S.solSig = sig; S.solErr = ''; S.solN = rows.filter(x => x.estado === 'nueva').length;
+    if (ch && ['solicitudes', 'inicio'].includes(S.view) && !S.modal) { S.holdRender = false; render(); }
+  } catch (e) {
+    const falta = e.status === 404 || e.status === 400 || /solicitudes/.test(e.message || ''); const err = falta ? 'falta' : (e.message || 'Error'); const ch = err !== S.solErr; S.solErr = err; S.sol = S.sol || [];
+    if (ch && S.view === 'solicitudes' && !S.modal) { S.holdRender = false; render(); }
+  }
+}
+function solEnsure(force) {
+  if (!solOK() || !S.user || !can('solicitudes') || S.solBusy) return;
+  if (!force && Date.now() - (S.solTs || 0) < 60000) return;
+  S.solBusy = true; S.solTs = Date.now(); solLoad().finally(() => { S.solBusy = false; });
+}
+const solLineas = s => (s.datos.lineas || []).filter(l => l.desc);
+LISTS.solicitudes = () => {
+  const tab = curTab('solicitudes', 'nuevas'), q = Q(), all = (S.sol || []).filter(x => (tab === 'todas' || x.estado === 'nueva') && (!q || qnorm([x.datos.nombre, x.datos.telefono, x.datos.email, x.datos.ruc, solRef(x), solLineas(x).map(l => l.desc).join(' ')].join(' ')).includes(q)));
+  const rows = all.map(x => { const d = x.datos, L = solLineas(x); return `<tr><td>${esc(solFecha(x.creada))}<div class="muted small">Ref. ${solRef(x)}</div></td><td><b>${esc(d.nombre)}</b><div class="muted small">${esc(d.telefono || '')}${d.email ? ' · ' + esc(d.email) : ''}</div></td><td>${esc((L[0] || {}).desc || '')}${L.length > 1 ? `<div class="muted small">y ${L.length - 1} línea(s) más</div>` : ''}</td><td>${(d.archivos || []).length ? badge((d.archivos || []).length + ' archivo(s)', '') : '<span class="muted small">—</span>'}</td><td>${solEst(x.estado)}${d.cotizacion ? `<div class="muted small">${esc(d.cotizacion)}</div>` : ''}</td><td class="acts"><button class="btn sm" data-act="solVer" data-id="${x.id}">Ver</button>${x.estado !== 'cotizada' ? `<button class="btn sm pri" data-act="solCot" data-id="${x.id}">Crear cotización</button>` : ''}${x.estado === 'nueva' ? `<button class="btn sm" data-act="solEstado" data-id="${x.id}" data-v="descartada">Descartar</button>` : x.estado === 'descartada' ? `<button class="btn sm" data-act="solEstado" data-id="${x.id}" data-v="nueva">Restaurar</button>` : ''}${isAdmin() ? `<button class="btn sm bad" data-act="solDel" data-id="${x.id}">Eliminar</button>` : ''}</td></tr>`; });
+  return tableHTML([['Recibida'], ['Cliente'], ['Pedido'], ['Archivos'], ['Estado'], ['']], rows, S.sol ? (tab === 'todas' ? 'Todavía no hay solicitudes.' : 'No hay solicitudes nuevas.') : 'Cargando…');
+};
+VIEWS.solicitudes = () => {
+  solEnsure();
+  const act = `<button class="btn" data-act="solRefresh">Actualizar</button>`;
+  if (!solOK()) return `${head('Cotización en línea', 'Pedidos de cotización que envían tus clientes desde internet')}<div class="card"><p style="margin:0">Esta función está disponible en la versión con base de datos PostgreSQL.</p></div>`;
+  const link = `<div class="card" style="gap:8px"><h2 style="margin:0">Enlace para tus clientes</h2><p class="muted small" style="margin:0">Compártelo por WhatsApp, redes sociales o ponlo en tu página. El cliente llena el formulario, adjunta fotos y archivos, y la solicitud aparece aquí.</p><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><code style="word-break:break-all;flex:1;min-width:200px">${esc(SOL_URL)}</code><button class="btn pri" data-act="solCopiar">Copiar enlace</button><button class="btn" data-act="solAbrir">Abrir formulario</button></div></div>`;
+  const setup = S.solErr === 'falta' ? `<div class="card" style="border-color:var(--warn);gap:8px"><h2 style="margin:0">Falta activar la cotización en línea (una sola vez)</h2><p class="muted small" style="margin:0">1) Entra a Supabase → SQL Editor → New query. 2) Pega este código y presiona Run. 3) Vuelve aquí y presiona Actualizar.</p><div><button class="btn pri" data-act="solSql">Copiar el código SQL</button></div><pre style="max-height:180px;overflow:auto;margin:0;font-size:11px;white-space:pre-wrap">${esc(SOL_SQL)}</pre></div>` : S.solErr ? `<div class="card" style="border-color:var(--bad)"><b>No se pudieron cargar las solicitudes.</b><div class="muted small">${esc(S.solErr)}</div></div>` : '';
+  return `${head('Cotización en línea', 'Pedidos de cotización que envían tus clientes desde internet', act)}${link}${setup}${tabsHTML('solicitudes', [['nuevas', 'Nuevas' + (S.solN ? ' (' + S.solN + ')' : '')], ['todas', 'Todas']])}${searchBar('Buscar por nombre, teléfono, correo o pedido')}<div id="list">${LISTS.solicitudes()}</div>`;
+};
+async function solBlob(path) { return (await sbfetch('/storage/v1/object/authenticated/solicitudes/' + path.split('/').map(encodeURIComponent).join('/'), { headers: { 'Content-Type': 'application/octet-stream' } })).blob(); }
+async function solVer(id) {
+  if (!S.sol) await solLoad();
+  const x = (S.sol || []).find(y => y.id === id); if (!x) return toast('No se encontró la solicitud.', 'bad'); const d = x.datos, L = solLineas(x), AR = d.archivos || [];
+  const wa = d.telefono ? waNum(d.telefono) : '';
+  openModal(`Solicitud ${solRef(x)} · ${d.nombre}`, `<div class="muted small">Recibida ${esc(solFecha(x.creada))} · ${solEst(x.estado)}${d.cotizacion ? ' · ' + esc(d.cotizacion) : ''}</div>
+  <table style="min-width:0"><tbody><tr><td>Nombre</td><td><b>${esc(d.nombre)}</b></td></tr><tr><td>Teléfono</td><td>${esc(d.telefono || '—')}</td></tr><tr><td>Correo</td><td>${esc(d.email || '—')}</td></tr><tr><td>RUC / DV</td><td>${esc(d.ruc || '—')}${d.dv ? ' DV ' + esc(d.dv) : ''}</td></tr><tr><td>Fecha</td><td>${d.fecha ? fmtDate(d.fecha) : '—'}</td></tr><tr><td>Lo necesita para</td><td>${d.necesita ? fmtDate(d.necesita) : '—'}</td></tr></tbody></table>
+  <h3 style="margin:8px 0 0">Pedido</h3>${tableHTML([['Descripción'], ['Cantidad', 'n']], L.map(l => `<tr><td>${esc(l.desc)}</td><td class="n">${esc(l.cant)}</td></tr>`), 'Sin líneas.')}${d.obs ? `<div class="card" style="margin-top:8px"><b>Comentarios del cliente</b><div style="white-space:pre-wrap">${esc(d.obs)}</div></div>` : ''}
+  <h3 style="margin:8px 0 0">Archivos (${AR.length})</h3>${AR.length ? AR.map((a, i) => `<div class="card" style="margin-top:6px;gap:6px"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b style="flex:1;min-width:140px;word-break:break-all">${esc(a.nombre)}</b><span class="muted small">${Math.max(1, Math.round((a.tam || 0) / 1024))} KB</span><button class="btn sm" data-act="solArch" data-p="${esc(a.path)}" data-n="${esc(a.nombre)}" data-open="${/^image\//.test(a.tipo || '') || /\.pdf$/i.test(a.nombre) ? 1 : ''}">${/^image\//.test(a.tipo || '') || /\.pdf$/i.test(a.nombre) ? 'Abrir' : 'Descargar'}</button></div>${/^image\//.test(a.tipo || '') ? `<div class="solimg" data-p="${esc(a.path)}"></div>` : ''}</div>`).join('') : '<p class="muted small" style="margin:0">El cliente no adjuntó archivos.</p>'}
+  <div class="dbar" style="margin-top:10px">${wa ? `<button type="button" class="btn" data-act="solWa" data-n="${wa}">WhatsApp al cliente</button>` : ''}${d.email ? `<button type="button" class="btn" data-act="solMail" data-n="${esc(d.email)}">Correo al cliente</button>` : ''}${x.estado !== 'cotizada' ? `<button type="button" class="btn pri" data-act="solCot" data-id="${x.id}">Crear cotización</button>` : ''}</div>`, {
+    wide: true, noFooter: true, noFocus: true, onOpen: async () => {
+      for (const el of document.querySelectorAll('.solimg')) { try { const b = await solBlob(el.dataset.p); const im = new Image(); im.className = 'recimg'; im.style.maxHeight = '240px'; im.alt = 'Foto del cliente'; im.src = URL.createObjectURL(b); el.appendChild(im); } catch (e) { el.textContent = 'No se pudo cargar la vista previa.'; } }
+    }
+  });
+}
+async function solPatch(id, estado, extra) {
+  const x = (S.sol || []).find(y => y.id === id); if (!x) return; const datos = Object.assign({}, x.datos, extra || {});
+  await sbfetch(`/rest/v1/solicitudes?id=eq.${encodeURIComponent(id)}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ estado, datos }) });
+  x.estado = estado; x.datos = datos; S.solN = S.sol.filter(y => y.estado === 'nueva').length; S.solSig = S.sol.map(y => y.id + y.estado).join('|');
+}
+async function solCotizar(id) {
+  if (!S.sol) await solLoad(); const x = (S.sol || []).find(y => y.id === id); if (!x) return toast('No se encontró la solicitud.', 'bad'); const d = x.datos;
+  const dig = s => String(s || '').replace(/\D/g, '').slice(-8), em = String(d.email || '').toLowerCase();
+  let cid = (vals('clientes').find(c => (d.ruc && c.ruc && c.ruc.toLowerCase() === d.ruc.toLowerCase()) || (em && c.email && c.email.toLowerCase() === em) || (dig(d.telefono).length >= 7 && dig(c.telefono) === dig(d.telefono)) || (!d.ruc && !em && slugC(c.nombre) === slugC(d.nombre))) || {}).id;
+  if (!cid) {
+    const n = await Store.nextNum('CLI'); cid = uid();
+    await Store.put('clientes', cid, { codigo: 'CLI-' + pad(n, 4), creado: Date.now(), tipo: /(^|[\s,])(S\.?A\.?|CORP\.?|INC\.?|LTD\.?|S\.?R\.?L\.?)($|[\s,])/.test(d.nombre) ? 'juridica' : 'natural', nombre: d.nombre, cedula: '', ruc: d.ruc || '', dv: d.dv || '', telefono: d.telefono || '', email: d.email || '', ubicacion: '', contacto: '', notas: 'Creado desde cotización en línea' });
+    toast('Se creó el cliente ' + d.nombre);
+  }
+  if (S.modal) closeModal();
+  S.editor = { kind: 'cotizacion', doc: newDoc('cotizacion', { clienteId: cid, lineas: solLineas(x).map(l => Object.assign(blankLine(), { desc: l.desc, cant: num(l.cant) > 0 ? num(l.cant) : 1 })), notas: `Solicitud en línea ${solRef(x)}${d.obs ? '. ' + d.obs : ''}`, entrega: d.necesita || '', solicitudId: id }) };
+  S.view = 'cotizaciones'; S.stale = false; S.holdRender = false; render(); window.scrollTo(0, 0);
+}
+Object.assign(A, {
+  solRefresh: () => { solEnsure(true); toast('Actualizando…'); },
+  solCopiar: async () => { try { await navigator.clipboard.writeText(SOL_URL); toast('Enlace copiado'); } catch (e) { openModal('Enlace de cotización en línea', `<p class="muted small" style="margin:0">Copia este enlace:</p><input readonly value="${esc(SOL_URL)}" onfocus="this.select()">`, { noFooter: true }); } },
+  solAbrir: () => { abrirEnlace(SOL_URL); },
+  solSql: async () => { try { await navigator.clipboard.writeText(SOL_SQL); toast('Código SQL copiado'); } catch (e) { toast('No se pudo copiar. Selecciona el texto y cópialo.', 'bad'); } },
+  solVer: t => solVer(t.dataset.id),
+  solCot: t => solCotizar(t.dataset.id),
+  solEstado: async t => { await solPatch(t.dataset.id, t.dataset.v); toast(t.dataset.v === 'nueva' ? 'Solicitud restaurada' : 'Solicitud descartada'); S.holdRender = false; render(); },
+  solDel: t => { const x = (S.sol || []).find(y => y.id === t.dataset.id); if (!x) return; openModal('Eliminar solicitud', `<p style="margin:0">Se borrará la solicitud de <b>${esc(x.datos.nombre)}</b> y sus ${(x.datos.archivos || []).length} archivo(s). No se puede deshacer.</p>`, { saveText: 'Eliminar', onSave: async () => { const ps = (x.datos.archivos || []).map(a => a.path); if (ps.length) { try { await sbfetch('/storage/v1/object/solicitudes', { method: 'DELETE', body: JSON.stringify({ prefixes: ps }) }); } catch (e) { } } await sbfetch(`/rest/v1/solicitudes?id=eq.${encodeURIComponent(x.id)}`, { method: 'DELETE', headers: { Prefer: 'return=minimal' } }); S.sol = S.sol.filter(y => y.id !== x.id); S.solN = S.sol.filter(y => y.estado === 'nueva').length; S.solSig = S.sol.map(y => y.id + y.estado).join('|'); toast('Solicitud eliminada'); } }); },
+  solArch: async t => { const b = await solBlob(t.dataset.p); if (t.dataset.open) { if (!abrirEnlace(URL.createObjectURL(b))) await saveFile(t.dataset.n, await b.arrayBuffer()); } else await saveFile(t.dataset.n, await b.arrayBuffer()); },
+  solWa: t => { abrirEnlace('https://wa.me/' + t.dataset.n); },
+  solMail: t => { abrirEnlace('https://mail.google.com/mail/?view=cm&fs=1&to=' + encodeURIComponent(t.dataset.n)); }
 });
 document.addEventListener('click', async e => {
   const t = e.target.closest('[data-act]'); if (!t) return; const fn = A[t.dataset.act]; if (!fn) return;
