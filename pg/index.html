@@ -355,13 +355,14 @@ function authHTML(first) {
   return `<div class="auth">${logoImg('logo-auth')}<div class="brand" style="justify-content:center"><div style="text-align:center"><b>${esc(c.sistema)}</b><small>Facturación, inventario y contabilidad</small></div></div>
   <form class="card" id="authf" style="display:flex;flex-direction:column;gap:12px"><h2>${first ? 'Primer uso: crea el administrador' : 'Iniciar sesión'}</h2>
   ${first ? `<p class="muted small" style="margin:0">Esta cuenta podrá crear más usuarios, cambiar el nombre del sistema y hacer respaldos.</p>${F('Nombre completo', 'nombre', '', { req: 1 })}` : ''}
-  ${F('Usuario', 'usuario', '', { req: 1, attr: 'autocomplete="username" autocapitalize="none"' })}
-  ${F('Contraseña', 'password', '', { req: 1, type: 'password', attr: `autocomplete="${first ? 'new-password' : 'current-password'}"` })}
-  ${first ? F('Repetir contraseña', 'password2', '', { req: 1, type: 'password', attr: 'autocomplete="new-password"' }) : F('Mantener sesión iniciada en este dispositivo (30 días). Úsalo solo en tu equipo o celular personal.', 'recordar', true, { type: 'check' })}
+  ${F('Usuario', 'usuario', first && S.prefill ? S.prefill.usuario : '', { req: 1, attr: 'autocomplete="username" autocapitalize="none"' })}
+  ${F('Contraseña', 'password', first && S.prefill ? S.prefill.password : '', { req: 1, type: 'password', attr: `autocomplete="${first ? 'new-password' : 'current-password'}"` })}
+  ${first ? F('Repetir contraseña', 'password2', S.prefill ? S.prefill.password : '', { req: 1, type: 'password', attr: 'autocomplete="new-password"' }) : F('Mantener sesión iniciada en este dispositivo (30 días). Úsalo solo en tu equipo o celular personal.', 'recordar', true, { type: 'check' })}
   <p class="err" id="aerr" style="margin:0" hidden></p><button class="btn pri" type="submit">${first ? 'Crear y entrar' : 'Entrar'}</button></form></div>`;
 }
 function bindAuth(first) {
-  if (!first && window.PasswordCredential && navigator.credentials) { navigator.credentials.get({ password: true, mediation: 'optional' }).then(c => { const u = $('#authf [name=usuario]'), p = $('#authf [name=password]'); if (c && u && p && !u.value) { u.value = c.id; p.value = c.password; } }).catch(() => { }); }
+  if (!first && window.PasswordCredential && navigator.credentials) { navigator.credentials.get({ password: true, mediation: 'silent' }).then(c => { const u = $('#authf [name=usuario]'), p = $('#authf [name=password]'); if (c && u && p && !u.value) { u.value = c.id; p.value = c.password; } }).catch(() => { }); }
+  if (!first) { try { const lu = localStorage.getItem('prixma_last_user'), u = $('#authf [name=usuario]'), p = $('#authf [name=password]'); if (lu && u && !u.value) { u.value = lu; if (p) p.focus(); } } catch (e) { } }
   $('#authf').addEventListener('submit', async e => {
     e.preventDefault(); const f = e.target; const d = Object.fromEntries(new FormData(f)); const er = $('#aerr'); const b = f.querySelector('button'); b.disabled = true; er.hidden = true;
     try {
@@ -372,7 +373,7 @@ function bindAuth(first) {
         const u = await mkUser({ nombre: d.nombre, usuario: d.usuario, password: d.password, rol: 'admin' });
         await Store.put('users', uid(), u);
       }
-      await doLogin(d.usuario, d.password, !!d.recordar);
+      await doLogin(d.usuario, d.password, !!d.recordar); try { localStorage.setItem('prixma_last_user', d.usuario.trim().toLowerCase()); } catch (e4) { }
       if (d.recordar && window.PasswordCredential && navigator.credentials) { try { await navigator.credentials.store(new PasswordCredential({ id: d.usuario, password: d.password })); } catch (e3) { } }
       S.drawn = ''; render();
     } catch (err) { er.textContent = err.message; er.hidden = false; b.disabled = false; }
@@ -656,7 +657,7 @@ function docHTML(kind, d, titulo) {
   ${d.descripcion ? `<div class="box" style="white-space:pre-wrap"><b>Descripción del trabajo</b><br>${esc(d.descripcion)}</div>` : ''}
   <table><thead><tr><th class="n">Cant.</th><th>Descripción</th><th class="n">P. unit.${dg ? ' (con ITBMS)' : ''}</th>${fin ? '' : '<th class="n">ITBMS</th>'}<th class="n">Importe${dg ? ' (con ITBMS)' : ''}</th></tr></thead><tbody>${rows}</tbody></table>
   <div class="tt">${fin ? '' : `<div>Subtotal<span>${sign < 0 ? '-' : ''}${money(d.subtotal + (d.descuento || 0))}</span></div>${d.descuento > 0 ? `<div>Descuento ${d.descPct}%<span>${sign < 0 ? '' : '-'}${money(d.descuento)}</span></div>` : ''}<div>ITBMS<span>${sign < 0 ? '-' : ''}${money(d.itbms)}</span></div>`}<div class="g">Total<span>${sign < 0 ? '-' : ''}${money(d.total)}</span></div>${modo === 'global' ? `<div class="muted small">Incluye ITBMS<span>${sign < 0 ? '-' : ''}${money(d.itbms)}</span></div>` : ''}<div class="g" style="display:none">Total<span>${sign < 0 ? '-' : ''}${money(d.total)}</span></div>${d.devolver > 0 ? `<div>Devolución de dinero al cliente<span>${money(d.devolver)}</span></div>` : ''}${(d.abonos || []).length ? `<div>Abonado<span>${money(abonado(d))}</span></div><div class="g">Saldo pendiente<span>${money(saldoF(d))}</span></div>` : ''}</div>${(d.abonos || []).length ? `<div class="foot"><b>Abonos:</b> ${d.abonos.map(a => fmtDate(a.fecha) + ' ' + money(a.monto)).join(' · ')}</div>` : ''}
-  ${d.notas ? `<div class="foot"><b>Notas:</b> ${esc(d.notas)}</div>` : ''}<div class="foot">${esc(c.pie)}</div>${fin || dg ? `<div class="noprint muted small" style="margin-top:10px">Solo para ti (no sale en el PDF ni al imprimir): precio final con ITBMS incluido. Contabilidad registra subtotal ${money(d.subtotal)} + ITBMS ${money(d.itbms)}.</div>` : ''}</div>`;
+  ${d.notas ? `<div class="foot"><b>Notas:</b> ${esc(d.notas)}</div>` : ''}<div class="foot">${esc(titulo === 'Orden de proceso' ? c.empresa + ' · Gracias por su preferencia' : c.pie)}</div>${fin || dg ? `<div class="noprint muted small" style="margin-top:10px">Solo para ti (no sale en el PDF ni al imprimir): precio final con ITBMS incluido. Contabilidad registra subtotal ${money(d.subtotal)} + ITBMS ${money(d.itbms)}.</div>` : ''}</div>`;
 }
 function orderHTML(d) {
   const ref = d.validez ? 'Cotización' : 'Factura'; const c = cfg(), cli = d.cli || {};
@@ -665,7 +666,7 @@ function orderHTML(d) {
   <div class="box"><b>${esc(cli.nombre || 'Consumidor final')}</b>${d.atencion ? `<div>Atención: ${esc(d.atencion)}</div>` : ''}</div>
   ${d.descripcion ? `<div class="box" style="white-space:pre-wrap"><b>Descripción del trabajo</b><br>${esc(d.descripcion)}</div>` : ''}
   <table><thead><tr><th class="n">Cant.</th><th>Descripción</th></tr></thead><tbody>${d.lineas.map(l => `<tr><td class="n">${l.cant}</td><td>${esc(l.desc)}</td></tr>`).join('')}</tbody></table>
-  ${d.fase ? `<div class="box"><b>Estado: ${esc(faseTxt(d.fase))}</b>${(d.seguimiento || []).filter(e => e.texto).map(e => `<div class="small">${fmtDate(e.fecha)} · ${esc(e.usuario)}: ${esc(e.texto)}</div>`).join('')}</div>` : ''}${d.notas ? `<div class="foot"><b>Notas:</b> ${esc(d.notas)}</div>` : ''}<div class="foot">Documento interno de producción. No contiene precios.</div></div>`;
+  ${d.fase ? `<div class="box"><b>Estado: ${esc(faseTxt(d.fase))}</b>${(d.seguimiento || []).filter(e => e.texto).map(e => `<div class="small">${fmtDate(e.fecha)} · ${esc(e.usuario)}: ${esc(e.texto)}</div>`).join('')}</div>` : ''}${d.notas ? `<div class="foot"><b>Notas:</b> ${esc(d.notas)}</div>` : ''}<div class="foot">${esc(cfg().empresa)}</div></div>`;
 }
 function makeOrderPDF(d) {
   const ref = d.validez ? 'Cotización' : 'Factura';
@@ -681,7 +682,7 @@ function makeOrderPDF(d) {
   doc.setFillColor(238, 240, 246); doc.rect(M, y, W - 2 * M, 7, 'F'); doc.setFont('helvetica', 'bold'); doc.text('CANT.', M + 2, y + 4.8); doc.text('DESCRIPCIÓN', M + 24, y + 4.8); y += 11; doc.setFont('helvetica', 'normal'); doc.setFontSize(10);
   d.lineas.forEach(l => { const ls = doc.splitTextToSize(String(l.desc || ''), W - 2 * M - 26); if (y + ls.length * 4.8 > 280) { doc.addPage(); y = 20; } doc.text(String(l.cant), M + 2, y); ls.forEach((x, i) => doc.text(x, M + 24, y + i * 4.8)); y += ls.length * 4.8 + 2.5; doc.setDrawColor(220); doc.line(M, y - 2, W - M, y - 2); });
   doc.setFontSize(9); y += 3; if (d.fase) para('Estado: ' + faseTxt(d.fase) + (d.seguimiento || []).filter(e => e.texto).map(e => '\n' + fmtDate(e.fecha) + ' · ' + e.usuario + ': ' + e.texto).join(''), 'Seguimiento'); if (d.notas) para(d.notas, 'Notas');
-  doc.setTextColor(120); doc.text('Documento interno de producción. No contiene precios.', M, 288); doc.setTextColor(0);
+  doc.setTextColor(120); doc.text(String(cfg().empresa || 'Prixma Art'), M, 288); doc.setTextColor(0);
   return doc;
 }
 function procModal(id) {
@@ -778,7 +779,8 @@ function makePDF(kind, d, titulo) {
   if (d.devolver > 0) { doc.text('Devolución al cliente: ' + money(d.devolver), M, y - 4); }
   if ((d.abonos || []).length) { doc.text('Abonado', tx, y - 4); doc.text(money(abonado(d)), W - M - 2, y - 4, { align: 'right' }); doc.setFont('helvetica', 'bold'); doc.text('Saldo pendiente', tx, y + 1); doc.text(money(saldoF(d)), W - M - 2, y + 1, { align: 'right' }); doc.setFont('helvetica', 'normal'); y += 8; doc.text('Abonos: ' + d.abonos.map(a => fmtDate(a.fecha) + ' ' + money(a.monto)).join(' · '), M, y); y += 8; }
   if (d.notas) doc.splitTextToSize('Notas: ' + d.notas, W - 2 * M).forEach(t => { if (y > 280) { doc.addPage(); y = 20; } doc.text(t, M, y); y += 4.2; });
-  if (c.pie) { y += 3; if (y > 285) { doc.addPage(); y = 20; } doc.setTextColor(90); doc.text(String(c.pie), M, y); }
+  const pieT = titulo === 'Orden de proceso' ? c.empresa + ' · Gracias por su preferencia' : c.pie;
+  if (pieT) { y += 3; if (y > 285) { doc.addPage(); y = 20; } doc.setTextColor(90); doc.text(String(pieT), M, y); }
   return doc;
 }
 
@@ -2422,16 +2424,18 @@ function supaScreen(html) { $('#app').innerHTML = `<div class="auth">${logoImg('
 async function supaGate() {
   let have = ''; try { have = localStorage.getItem('prixma_sb_pw') || ''; } catch (e) { }
   if (have) { try { await sbToken(); } catch (e) { if (/no es correcta/.test(e.message)) { try { localStorage.removeItem('prixma_sb_pw'); } catch (x) { } have = ''; } else throw e; } }
+  if (have && keepGet()) return null;
   supaScreen(`<form class="card" id="gform" style="display:flex;flex-direction:column;gap:12px"><h2>Iniciar sesión</h2>
   ${F('Usuario', 'usuario', '', { req: 1, attr: 'autocomplete="username" autocapitalize="none"' })}${F('Contraseña', 'password', '', { req: 1, type: 'password', attr: 'autocomplete="current-password"' })}
   ${have ? '' : `${F('Clave de la base de datos (solo la primera vez en este dispositivo)', 'dbpw', '', { req: 1, type: 'password', attr: 'autocomplete="off"' })}`}
+  ${F('Mantener sesión iniciada en este dispositivo (30 días). Úsalo solo en tu equipo o celular personal.', 'recordar', true, { type: 'check' })}
   <p class="err" id="gerr" style="margin:0" hidden></p><button class="btn pri" type="submit">Entrar</button></form>`);
   return await new Promise(res => {
     $('#gform').onsubmit = async e => {
       e.preventDefault(); const er = $('#gerr'); er.hidden = true; const d = Object.fromEntries(new FormData(e.target));
       try {
         if (!have) { await sbAuth({ email: SB.email, password: d.dbpw }, 'password'); try { localStorage.setItem('prixma_sb_pw', d.dbpw); } catch (x) { } }
-        res({ usuario: d.usuario, password: d.password });
+        res({ usuario: d.usuario, password: d.password, recordar: !!d.recordar });
       } catch (x) { er.textContent = x.message; er.hidden = false; }
     };
   });
@@ -2454,7 +2458,8 @@ async function supaGate() {
   await Store.init(db);
   if (driveMode && pending) {
     for (let i = 0; i < 150 && !S.ready; i++) await sleep(100);
-    if (Object.keys(Store.col('users')).length) { try { await doLogin(pending.usuario, pending.password); } catch (e) { S.drawn = ''; render(); const er = $('#aerr'); if (er) { er.textContent = e.message; er.hidden = false; } return; } }
+    if (Object.keys(Store.col('users')).length) { try { await doLogin(pending.usuario, pending.password, pending.recordar); if (pending.recordar && window.PasswordCredential && navigator.credentials) { try { await navigator.credentials.store(new PasswordCredential({ id: pending.usuario, password: pending.password })); } catch (e3) { } } } catch (e) { S.drawn = ''; render(); const er = $('#aerr'); if (er) { er.textContent = e.message; er.hidden = false; } return; } }
+    if (!Object.keys(Store.col('users')).length) S.prefill = pending;
     S.drawn = ''; render();
   }
 })();
