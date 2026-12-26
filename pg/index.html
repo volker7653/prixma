@@ -497,7 +497,7 @@ const blankLine = () => ({ pid: '', codigo: '', desc: '', cant: 1, precio: 0, it
 const TIT = { factura: 'Factura', cotizacion: 'Cotización', nota: 'Nota de crédito' };
 function newDoc(kind, base = {}) {
   if (kind === 'compra') return Object.assign({ proveedorId: '', nFactura: '', fecha: today(), estadoPago: 'pagada', notas: '', lineas: [blankLine()] }, base);
-  return Object.assign({ clienteId: '', fecha: today(), formaPago: 'efectivo', estadoFac: 'cobrada', validez: 15, notas: '', atencion: '', descripcion: '', modoPrecio: 'mas', lineas: [blankLine()] }, base);
+  return Object.assign({ clienteId: '', fecha: today(), formaPago: 'efectivo', estadoFac: 'cobrada', validez: 15, abonoPct: 50, notas: '', atencion: '', descripcion: '', modoPrecio: 'mas', lineas: [blankLine()] }, base);
 }
 const activeProds = kind => vals('productos').filter(p => p.activo !== false && (kind === 'compra' || p.tipo !== 'insumo')).sort((a, b) => a.nombre.localeCompare(b.nombre));
 function lineRow(l, i, kind) {
@@ -545,7 +545,7 @@ function editorHTML() {
     <div class="f"><span>Cliente</span><div class="bar" style="flex-wrap:nowrap"><select data-k="clienteId" id="d_cli" aria-label="Cliente"><option value="">Consumidor final</option>${cs.map(c => `<option value="${c.id}" ${c.id === d.clienteId ? 'selected' : ''}>${esc(c.nombre)}${c.cedula || c.ruc ? ' · ' + esc(c.cedula || c.ruc) : ''}</option>`).join('')}</select><button type="button" class="btn sm" data-act="newCliEd">Nuevo</button></div></div>
     <div class="f"><span>Fecha</span><input type="date" data-k="fecha" id="d_fecha" value="${d.fecha}"></div>
     ${k === 'factura' ? `<div class="f"><span>Método de pago</span><select data-k="formaPago" id="d_fp">${[['efectivo', 'Efectivo'], ['tarjeta', 'Tarjeta'], ['transferencia', 'Transferencia'], ['yappy', 'Yappy'], ['cheque', 'Cheque']].concat(d.formaPago === 'credito' ? [['credito', 'Crédito (queda pendiente)']] : []).map(([v, t]) => `<option value="${v}" ${d.formaPago === v ? 'selected' : ''}>${t}</option>`).join('')}</select></div>${ed.id ? '' : `<div class="f"><span>Abono inicial (opcional)</span><input type="number" inputmode="decimal" min="0" step="0.01" data-k="abono" id="d_abono" value="${d.abono || ''}" placeholder="0.00"></div>`}<div class="f"><span>Estado de la factura</span><select data-k="estadoFac" id="d_estado">${ESTFAC.map(([v, t]) => `<option value="${v}" ${(d.estadoFac || 'cobrada') === v ? 'selected' : ''}>${t}</option>`).join('')}</select></div>`
-        : `<div class="f"><span>Válida por (días)</span><input type="number" min="1" data-k="validez" id="d_val" value="${d.validez}"></div><div class="f"><span>Fecha de entrega (opcional)</span><input type="date" data-k="entrega" id="d_entrega" value="${d.entrega || ''}"></div>`}</div>`;
+        : `<div class="f"><span>Válida por (días)</span><input type="number" min="1" data-k="validez" id="d_val" value="${d.validez}"></div><div class="f"><span>Abono para iniciar el trabajo (%)</span><input type="number" min="0" max="100" step="1" data-k="abonoPct" id="d_abonopct" value="${d.abonoPct == null ? 50 : d.abonoPct}"></div><div class="f"><span>Fecha de entrega (opcional)</span><input type="date" data-k="entrega" id="d_entrega" value="${d.entrega || ''}"></div>`}</div>`;
   }
   return `${head(title, d.cotizacionId ? 'Creada desde una cotización' : '', `<button type="button" class="btn" data-act="edCancel">Cancelar</button><button type="button" class="btn pri" id="emitBtn" data-act="edSave">${k === 'factura' ? (ed.id ? 'Guardar cambios' : 'Emitir factura') : 'Guardar'}</button>`)}${k === 'factura' ? `<p class="note small" style="margin:0 0 10px">Pendiente: está en proceso y puedes modificarla. Por cobrar: está lista pero no se ha cobrado, y todavía no cuenta como ingreso. Cobrada: ya se pagó y cuenta como ingreso. Al salir de Pendiente queda final: solo se corrige con una nota de crédito.</p>` : ''}
   <div class="card" style="display:flex;flex-direction:column;gap:14px">${top}${k !== 'compra' ? `<div class="grid"><label class="f"><span>A nombre de / Atención (opcional)</span><input data-k="atencion" id="d_atencion" value="${esc(d.atencion || '')}" placeholder="Déjalo vacío para no mostrar ningún nombre"></label><label class="f wide"><span>Descripción del trabajo (opcional)</span><textarea data-k="descripcion" id="d_descripcion" rows="2" placeholder="Texto único que aparece en el documento, antes del detalle">${esc(d.descripcion || '')}</textarea></label></div>` : ''}
@@ -568,7 +568,7 @@ function edSet(t, ev) {
     const lt = $('#lt_' + i); if (lt) lt.textContent = money(qty(l) * num(l.precio)); refreshTot(); return;
   }
   if (k === 'totalFinal') { if (ev && ev.type === 'change') applyTotal(num(t.value)); else previewTot(num(t.value)); return; }
-  d[k] = (k === 'validez') ? num(t.value) : t.value;
+  d[k] = (k === 'validez' || k === 'abonoPct') ? num(t.value) : t.value;
   if (k === 'descSel' || k === 'descOtro') { refreshTot(); return; }
   if (k === 'modoPrecio') { const tt = $('#tot'); if (tt) tt.innerHTML = totHTML(); }
   if (k === 'clienteId') { const c0 = Store.col('clientes')[t.value]; d.atencion = c0 && c0.contacto ? c0.contacto : ''; const ia = $('#d_atencion'); if (ia) ia.value = d.atencion; }
@@ -628,10 +628,10 @@ async function edSave() {
       toast(`Factura ${numero} emitida`); S.editor = null; S.view = 'facturas'; S.stale = false; render(); viewDoc('factura', id); autoArchiveFac(id);
     } else if (kind === 'cotizacion') {
       const id = ed.id || uid(); let doc;
-      if (ed.id) { doc = cl(Store.col('cotizaciones')[ed.id]); Object.assign(doc, { modoPrecio: 'mas', descPct: dpct, descuento: t.descuento, clienteId: d.clienteId || '', cli: cliSnap(d.clienteId), fecha: d.fecha, lineas, subtotal: t.subtotal, itbms: t.itbms, total: t.total, validez: d.validez, entrega: d.entrega || '', atencion: (d.atencion || '').trim(), descripcion: (d.descripcion || '').trim(), notas: d.notas || '' }); }
+      if (ed.id) { doc = cl(Store.col('cotizaciones')[ed.id]); Object.assign(doc, { modoPrecio: 'mas', descPct: dpct, descuento: t.descuento, clienteId: d.clienteId || '', cli: cliSnap(d.clienteId), fecha: d.fecha, lineas, subtotal: t.subtotal, itbms: t.itbms, total: t.total, validez: d.validez, abonoPct: d.abonoPct == null ? 50 : Math.max(0, Math.min(100, num(d.abonoPct))), entrega: d.entrega || '', atencion: (d.atencion || '').trim(), descripcion: (d.descripcion || '').trim(), notas: d.notas || '' }); }
       else {
         const n = (await cotTomar('COT_libres')) || await Store.nextNum('COT'); const nCli = d.clienteId ? ((await cotTomar('cli_' + d.clienteId + '_COT_libres')) || await Store.nextNum('cli_' + d.clienteId + '_COT')) : null;
-        doc = { numero: c.pCot + pad(n), nCliente: nCli, clienteId: d.clienteId || '', cli: cliSnap(d.clienteId), fecha: d.fecha, ts: Date.now(), lineas, subtotal: t.subtotal, itbms: t.itbms, total: t.total, descPct: dpct, descuento: t.descuento, validez: d.validez, entrega: d.entrega || '', atencion: (d.atencion || '').trim(), descripcion: (d.descripcion || '').trim(), notas: d.notas || '', modoPrecio: 'mas', estado: 'pendiente', usuario: user };
+        doc = { numero: c.pCot + pad(n), nCliente: nCli, clienteId: d.clienteId || '', cli: cliSnap(d.clienteId), fecha: d.fecha, ts: Date.now(), lineas, subtotal: t.subtotal, itbms: t.itbms, total: t.total, descPct: dpct, descuento: t.descuento, validez: d.validez, abonoPct: d.abonoPct == null ? 50 : Math.max(0, Math.min(100, num(d.abonoPct))), entrega: d.entrega || '', atencion: (d.atencion || '').trim(), descripcion: (d.descripcion || '').trim(), notas: d.notas || '', modoPrecio: 'mas', estado: 'pendiente', usuario: user };
       }
       if (d.solicitudId) doc.solicitudId = d.solicitudId;
       await Store.put('cotizaciones', id, doc); if (d.solicitudId) { try { await solPatch(d.solicitudId, 'cotizada', { cotizacion: doc.numero }); } catch (e) { } } toast(`Cotización ${doc.numero} guardada`); S.editor = null; S.view = 'cotizaciones'; S.stale = false; render(); if (!ed.id) { viewDoc('cotizacion', id); autoArchive('cotizacion', id); }
@@ -653,7 +653,7 @@ function docHTML(kind, d, titulo) {
   const modo = 'mas', fin = false, dg = false;
   const rows = d.lineas.map(l => `<tr><td class="n">${l.cant}</td><td>${esc(l.desc)}</td><td class="n">${money(l.precio)}</td>${fin ? '' : `<td class="n">${l.itbms}%</td>`}<td class="n">${money(r2(l.cant * l.precio))}</td></tr>`).join('');
   const sign = kind === 'nota' ? -1 : 1;
-  const extra = kind === 'nota' ? `Afecta la factura <b>${esc(d.facturaNumero)}</b> · Motivo: ${esc(d.motivo)}${d.detalle ? ' — ' + esc(d.detalle) : ''}` : kind === 'cotizacion' ? `Válida por ${d.validez} días desde la fecha de emisión` : `Pago: ${esc(({ efectivo: 'Efectivo', tarjeta: 'Tarjeta', transferencia: 'Transferencia', yappy: 'Yappy', cheque: 'Cheque', credito: 'Crédito' })[d.formaPago] || '')}`;
+  const extra = kind === 'nota' ? `Afecta la factura <b>${esc(d.facturaNumero)}</b> · Motivo: ${esc(d.motivo)}${d.detalle ? ' — ' + esc(d.detalle) : ''}` : kind === 'cotizacion' ? `Válida por ${d.validez} días desde la fecha de emisión${abonoTxt(d) && titulo !== 'Orden de proceso' ? '<div style="margin-top:6px"><b>' + esc(abonoTxt(d)) + '</b></div>' : ''}` : `Pago: ${esc(({ efectivo: 'Efectivo', tarjeta: 'Tarjeta', transferencia: 'Transferencia', yappy: 'Yappy', cheque: 'Cheque', credito: 'Crédito' })[d.formaPago] || '')}`;
   return `<div class="paper" id="paper"><div class="ph"><div class="co">${logoImg('logo-doc')}<div><h2>${esc(c.empresa)}</h2>${c.ruc ? `<div>RUC ${esc(c.ruc)}${c.dv ? ' DV ' + esc(c.dv) : ''}</div>` : ''}${c.direccion ? `<div>${esc(c.direccion)}</div>` : ''}<div>${esc([c.telefono, c.email].filter(Boolean).join(' · '))}</div></div></div>
   <div class="tag">${(titulo || TIT[kind]).toUpperCase()}<div style="font-size:15px">${esc(d.numero)}</div><div style="font-size:12px;font-weight:400">Fecha: ${fmtDate(d.fecha)}</div></div></div>
   <div class="box"><b>${esc(cli.nombre || 'Consumidor final')}</b>${cli.codigo ? ` <span style="color:#5b6074">(${esc(cli.codigo)})</span>` : ''}<div>${esc(idl)}</div>${d.atencion ? `<div>Atención: ${esc(d.atencion)}</div>` : ''}${cli.ubicacion ? `<div>${esc(cli.ubicacion)}</div>` : ''}${cli.telefono ? `<div>Tel. ${esc(cli.telefono)}</div>` : ''}</div>
@@ -729,6 +729,7 @@ function segModal(id) {
     }
   });
 }
+const abonoTxt = d => { const p = d.abonoPct == null ? 50 : Math.max(0, Math.min(100, num(d.abonoPct))); return p > 0 ? `Para iniciar el trabajo se requiere un abono del ${p}% (${money(r2((d.total || 0) * p / 100))}).` : ''; };
 const ordVencida = d => !!d && d.validez && cotEtapa(d) === 'orden' && today() > addDaysISO(d.fechaOrden || d.fecha, 15);
 const ordFolder = (kd, d) => kd === 'cotizacion' ? (ordVencida(d) ? 'driveOrdVencidas' : 'driveOrdenes') : 'driveOrdenes';
 function orderModal(id, kind) {
@@ -765,6 +766,7 @@ function makePDF(kind, d, titulo) {
   const extra = kind === 'nota' ? `Afecta la factura ${d.facturaNumero} · Motivo: ${d.motivo}${d.detalle ? ' — ' + d.detalle : ''}` : kind === 'cotizacion' ? `Válida por ${d.validez} días` : '';
   const sub = [d.nCliente ? `${TIT[kind]} n.º ${d.nCliente} de este cliente` : '', extra].filter(Boolean).join(' · ');
   if (sub) { doc.splitTextToSize(sub, W - 2 * M).forEach(t => { doc.text(t, M, y); y += 4.2; }); y += 2; }
+  if (kind === 'cotizacion' && titulo !== 'Orden de proceso' && abonoTxt(d)) { doc.setFont('helvetica', 'bold'); doc.splitTextToSize(abonoTxt(d), W - 2 * M).forEach(t => { doc.text(t, M, y); y += 4.2; }); doc.setFont('helvetica', 'normal'); y += 2; }
   if (d.descripcion) { doc.setFont('helvetica', 'bold'); doc.text('Descripción del trabajo', M, y); y += 4.5; doc.setFont('helvetica', 'normal'); doc.splitTextToSize(d.descripcion, W - 2 * M).forEach(t => { if (y > 272) { doc.addPage(); y = 20; } doc.text(t, M, y); y += 4.2; }); y += 3; }
   const FIN = false, DG = false;
   const head2 = yy => { doc.setFillColor(238, 240, 246); doc.rect(M, yy, W - 2 * M, 7, 'F'); doc.setFont('helvetica', 'bold'); doc.setFontSize(8.5); doc.text('CANT.', M + 2, yy + 4.8); doc.text('DESCRIPCIÓN', M + 20, yy + 4.8); doc.text(DG ? 'P. UNIT. (CON ITBMS)' : 'P. UNIT.', 150, yy + 4.8, { align: 'right' }); if (!FIN) doc.text('ITBMS', 168, yy + 4.8, { align: 'right' }); doc.text(DG ? 'IMPORTE (CON ITBMS)' : 'IMPORTE', W - M - 2, yy + 4.8, { align: 'right' }); doc.setFont('helvetica', 'normal'); doc.setFontSize(9); return yy + 11; };
