@@ -261,7 +261,7 @@ function queueRefresh() { if (rq) return; rq = setTimeout(() => { rq = 0; refres
 function refresh() { if (S.modal || S.editor || S.holdRender) { S.stale = true; return; } render(); }
 
 /* ============ configuración ============ */
-const DEF = { empresa: 'Prixma Art', sistema: 'Prixma Art', ruc: '', dv: '', direccion: '', telefono: '', email: '', itbms: 7, ingresoAlCobrar: true, minutosInactividad: 30, fondoCaja: 0, stockNegativo: false, pie: 'Gracias por su preferencia.', pFac: 'FAC-', pCot: 'COT-', pNc: 'NC-', pCom: 'COM-', pCaja: 'VM-', driveAuto: true, driveFacturas: '1zqXj_cAxVDNQFyC27RkdKw7E-vcpuLoU', driveCotizaciones: '1b0wqaRiYre88-1o_uw_EumOOqCoBtVkr', driveInventario: '1xIL1E_zPYbHt3OrhITXo6h6nVu9n0xaS', driveNotas: '1JjKkrcDhAsHoB-hWEQ3PD1fpU2Kj3TuH', driveCompras: '1tVDe2bc-Fi1wnRv1B6CMcL4XCdE82Vf_', driveCaja: '1PASk7gw0_vW3BsEH-80WsOuikujgXOw_', driveContabilidad: '1LAC_CQ7t8f_1WU2uV1O9irgcA7z-gweK', driveRecibidas: '16ukVIC6MIvZjQX6bYLQYqfYdfSPzsxWc', driveOrdenes: '1qYNzUw8lykEdEiIjlFW9gGbIWt5GQq8W', driveOrdVencidas: '1IXPs29vRQ5UJeBzVD7HB-0_vHDjCRULw', driveClientes: '1gaSR8Nwyj2pIrCqJYKd_2z3iVmT7lGup', driveRespaldos: '1XxuqWjIwsqqkQ6Lapw2qPcSXHfVG9opk', logo: '', logoR: 0 };
+const DEF = { empresa: 'Prixma Art', sistema: 'Prixma Art', ruc: '', dv: '', direccion: '', telefono: '', datosPago: '', telPie: '6260-8451 · 5851-0406', email: '', itbms: 7, ingresoAlCobrar: true, minutosInactividad: 30, fondoCaja: 0, stockNegativo: false, pie: 'Gracias por su preferencia.', pFac: 'FAC-', pCot: 'COT-', pNc: 'NC-', pCom: 'COM-', pCaja: 'VM-', driveAuto: true, driveFacturas: '1zqXj_cAxVDNQFyC27RkdKw7E-vcpuLoU', driveCotizaciones: '1b0wqaRiYre88-1o_uw_EumOOqCoBtVkr', driveInventario: '1xIL1E_zPYbHt3OrhITXo6h6nVu9n0xaS', driveNotas: '1JjKkrcDhAsHoB-hWEQ3PD1fpU2Kj3TuH', driveCompras: '1tVDe2bc-Fi1wnRv1B6CMcL4XCdE82Vf_', driveCaja: '1PASk7gw0_vW3BsEH-80WsOuikujgXOw_', driveContabilidad: '1LAC_CQ7t8f_1WU2uV1O9irgcA7z-gweK', driveRecibidas: '16ukVIC6MIvZjQX6bYLQYqfYdfSPzsxWc', driveOrdenes: '1qYNzUw8lykEdEiIjlFW9gGbIWt5GQq8W', driveOrdVencidas: '1IXPs29vRQ5UJeBzVD7HB-0_vHDjCRULw', driveClientes: '1gaSR8Nwyj2pIrCqJYKd_2z3iVmT7lGup', driveRespaldos: '1XxuqWjIwsqqkQ6Lapw2qPcSXHfVG9opk', logo: '', logoR: 0 };
 const cfg = () => Object.assign({}, DEF, Store.col('settings').main || {});
 const ROLES = { admin: 'Administrador', contador: 'Contabilidad', vendedor: 'Ventas', colaborador: 'Colaborador (solo órdenes de trabajo)' };
 const ACCESS = {
@@ -647,6 +647,29 @@ async function edSave() {
 
 /* ============ vista previa, PDF, impresión ============ */
 function findDoc(kind, id) { return Store.col(kind === 'factura' ? 'facturas' : kind === 'cotizacion' ? 'cotizaciones' : 'notas')[id]; }
+/* ---- Pie de los documentos: datos de pago, teléfonos y logos de Yappy y WhatsApp ---- */
+const PIE_LOGOS = [['logoYappy', 'Yappy'], ['logoWa', 'WhatsApp']];
+const conPago = (kind, titulo) => (kind === 'factura' || kind === 'cotizacion') && titulo !== 'Orden de proceso';
+function pieHTML(pago) {
+  const c = cfg(), logos = PIE_LOGOS.filter(([k]) => c[k]).map(([k, n]) => `<img src="${esc(c[k])}" alt="${n}" style="height:30px;width:auto">`).join('');
+  return `${pago && c.datosPago ? `<div class="foot" style="white-space:pre-wrap"><b>Datos para el pago</b><br>${esc(c.datosPago)}</div>` : ''}${logos || c.telPie ? `<div class="foot" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">${logos}${c.telPie ? `<span>WhatsApp: ${esc(c.telPie)}</span>` : ''}</div>` : ''}`;
+}
+function piePDF(doc, y, pago) {
+  const c = cfg(), M = 14, W = 210, logos = PIE_LOGOS.filter(([k]) => c[k]);
+  const txt = pago && c.datosPago ? doc.splitTextToSize(String(c.datosPago).replace(/\r/g, ''), W - 2 * M) : [];
+  const alto = (txt.length ? 8 + txt.length * 4.2 : 0) + (logos.length || c.telPie ? 13 : 0);
+  if (!alto) return y;
+  if (y + alto > 290) { doc.addPage(); y = 16; }
+  doc.setFontSize(9); doc.setTextColor(0);
+  if (txt.length) { y += 4; doc.setFont('helvetica', 'bold'); doc.text('Datos para el pago', M, y); doc.setFont('helvetica', 'normal'); txt.forEach(t => { y += 4.2; doc.text(t, M, y); }); y += 2; }
+  if (logos.length || c.telPie) {
+    y += 2; let x = M;
+    logos.forEach(([k]) => { const r = c[k + 'R'] || 1; let h = 9, w = h / r; if (w > 28) { w = 28; h = w * r; } try { doc.addImage(c[k], 'JPEG', x, y + (9 - h) / 2, w, h); x += w + 4; } catch (e) { } });
+    if (c.telPie) doc.text('WhatsApp: ' + c.telPie, x, y + 5.8);
+    y += 11;
+  }
+  return y;
+}
 function docHTML(kind, d, titulo) {
   const c = cfg(), cli = d.cli || {}; const idl = [cli.cedula && 'Cédula: ' + cli.cedula, cli.ruc && 'RUC: ' + cli.ruc + (cli.dv ? ' DV ' + cli.dv : '')].filter(Boolean).join(' · ');
   const modo = 'mas', fin = false, dg = false;
@@ -660,7 +683,7 @@ function docHTML(kind, d, titulo) {
   ${d.descripcion ? `<div class="box" style="white-space:pre-wrap"><b>Descripción del trabajo</b><br>${esc(d.descripcion)}</div>` : ''}
   <table><thead><tr><th class="n">Cant.</th><th>Descripción</th><th class="n">P. unit.${dg ? ' (con ITBMS)' : ''}</th>${fin ? '' : '<th class="n">ITBMS</th>'}<th class="n">Importe${dg ? ' (con ITBMS)' : ''}</th></tr></thead><tbody>${rows}</tbody></table>
   <div class="tt">${fin ? '' : `<div>Subtotal<span>${sign < 0 ? '-' : ''}${money(d.subtotal + (d.descuento || 0))}</span></div>${d.descuento > 0 ? `<div>Descuento ${d.descPct}%<span>${sign < 0 ? '' : '-'}${money(d.descuento)}</span></div>` : ''}<div>ITBMS<span>${sign < 0 ? '-' : ''}${money(d.itbms)}</span></div>`}<div class="g">Total<span>${sign < 0 ? '-' : ''}${money(d.total)}</span></div>${modo === 'global' ? `<div class="muted small">Incluye ITBMS<span>${sign < 0 ? '-' : ''}${money(d.itbms)}</span></div>` : ''}<div class="g" style="display:none">Total<span>${sign < 0 ? '-' : ''}${money(d.total)}</span></div>${d.devolver > 0 ? `<div>Devolución de dinero al cliente<span>${money(d.devolver)}</span></div>` : ''}${(d.abonos || []).length ? `<div>Abonado<span>${money(abonado(d))}</span></div><div class="g">Saldo pendiente<span>${money(saldoF(d))}</span></div>` : ''}</div>${(d.abonos || []).length ? `<div class="foot"><b>Abonos:</b> ${d.abonos.map(a => fmtDate(a.fecha) + ' ' + money(a.monto)).join(' · ')}</div>` : ''}
-  ${d.notas ? `<div class="foot"><b>Notas:</b> ${esc(d.notas)}</div>` : ''}<div class="foot">${esc(titulo === 'Orden de proceso' ? c.empresa + ' · Gracias por su preferencia' : c.pie)}</div>${fin || dg ? `<div class="noprint muted small" style="margin-top:10px">Solo para ti (no sale en el PDF ni al imprimir): precio final con ITBMS incluido. Contabilidad registra subtotal ${money(d.subtotal)} + ITBMS ${money(d.itbms)}.</div>` : ''}</div>`;
+  ${d.notas ? `<div class="foot"><b>Notas:</b> ${esc(d.notas)}</div>` : ''}<div class="foot">${esc(titulo === 'Orden de proceso' ? c.empresa + ' · Gracias por su preferencia' : c.pie)}</div>${fin || dg ? `<div class="noprint muted small" style="margin-top:10px">Solo para ti (no sale en el PDF ni al imprimir): precio final con ITBMS incluido. Contabilidad registra subtotal ${money(d.subtotal)} + ITBMS ${money(d.itbms)}.</div>` : ''}${kind === 'nota' ? '' : pieHTML(conPago(kind, titulo))}</div>`;
 }
 function orderHTML(d) {
   const ref = d.validez ? 'Cotización' : 'Factura'; const c = cfg(), cli = d.cli || {};
@@ -669,7 +692,7 @@ function orderHTML(d) {
   <div class="box"><b>${esc(cli.nombre || 'Consumidor final')}</b>${d.atencion ? `<div>Atención: ${esc(d.atencion)}</div>` : ''}</div>
   ${d.descripcion ? `<div class="box" style="white-space:pre-wrap"><b>Descripción del trabajo</b><br>${esc(d.descripcion)}</div>` : ''}
   <table><thead><tr><th class="n">Cant.</th><th>Descripción</th></tr></thead><tbody>${d.lineas.map(l => `<tr><td class="n">${l.cant}</td><td>${esc(l.desc)}</td></tr>`).join('')}</tbody></table>
-  ${d.fase ? `<div class="box"><b>Estado: ${esc(faseTxt(d.fase))}</b>${(d.seguimiento || []).filter(e => e.texto).map(e => `<div class="small">${fmtDate(e.fecha)} · ${esc(e.usuario)}: ${esc(e.texto)}</div>`).join('')}</div>` : ''}${d.notas ? `<div class="foot"><b>Notas:</b> ${esc(d.notas)}</div>` : ''}<div class="foot">${esc(cfg().empresa)}</div></div>`;
+  ${d.fase ? `<div class="box"><b>Estado: ${esc(faseTxt(d.fase))}</b>${(d.seguimiento || []).filter(e => e.texto).map(e => `<div class="small">${fmtDate(e.fecha)} · ${esc(e.usuario)}: ${esc(e.texto)}</div>`).join('')}</div>` : ''}${d.notas ? `<div class="foot"><b>Notas:</b> ${esc(d.notas)}</div>` : ''}<div class="foot">${esc(cfg().empresa)}</div>${pieHTML(false)}</div>`;
 }
 function makeOrderPDF(d) {
   const ref = d.validez ? 'Cotización' : 'Factura';
@@ -685,7 +708,7 @@ function makeOrderPDF(d) {
   doc.setFillColor(238, 240, 246); doc.rect(M, y, W - 2 * M, 7, 'F'); doc.setFont('helvetica', 'bold'); doc.text('CANT.', M + 2, y + 4.8); doc.text('DESCRIPCIÓN', M + 24, y + 4.8); y += 11; doc.setFont('helvetica', 'normal'); doc.setFontSize(10);
   d.lineas.forEach(l => { const ls = doc.splitTextToSize(String(l.desc || ''), W - 2 * M - 26); if (y + ls.length * 4.8 > 280) { doc.addPage(); y = 20; } doc.text(String(l.cant), M + 2, y); ls.forEach((x, i) => doc.text(x, M + 24, y + i * 4.8)); y += ls.length * 4.8 + 2.5; doc.setDrawColor(220); doc.line(M, y - 2, W - M, y - 2); });
   doc.setFontSize(9); y += 3; if (d.fase) para('Estado: ' + faseTxt(d.fase) + (d.seguimiento || []).filter(e => e.texto).map(e => '\n' + fmtDate(e.fecha) + ' · ' + e.usuario + ': ' + e.texto).join(''), 'Seguimiento'); if (d.notas) para(d.notas, 'Notas');
-  doc.setTextColor(120); doc.text(String(cfg().empresa || 'Prixma Art'), M, 288); doc.setTextColor(0);
+  doc.setTextColor(120); doc.text(String(cfg().empresa || 'Prixma Art'), M, y); doc.setTextColor(0); piePDF(doc, y + 2, false);
   return doc;
 }
 function procModal(id) {
@@ -794,7 +817,8 @@ function makePDF(kind, d, titulo) {
   if ((d.abonos || []).length) { doc.text('Abonado', tx, y - 4); doc.text(money(abonado(d)), W - M - 2, y - 4, { align: 'right' }); doc.setFont('helvetica', 'bold'); doc.text('Saldo pendiente', tx, y + 1); doc.text(money(saldoF(d)), W - M - 2, y + 1, { align: 'right' }); doc.setFont('helvetica', 'normal'); y += 8; doc.text('Abonos: ' + d.abonos.map(a => fmtDate(a.fecha) + ' ' + money(a.monto)).join(' · '), M, y); y += 8; }
   if (d.notas) doc.splitTextToSize('Notas: ' + d.notas, W - 2 * M).forEach(t => { if (y > 280) { doc.addPage(); y = 20; } doc.text(t, M, y); y += 4.2; });
   const pieT = titulo === 'Orden de proceso' ? c.empresa + ' · Gracias por su preferencia' : c.pie;
-  if (pieT) { y += 3; if (y > 285) { doc.addPage(); y = 20; } doc.setTextColor(90); doc.text(String(pieT), M, y); }
+  if (pieT) { y += 3; if (y > 285) { doc.addPage(); y = 20; } doc.setTextColor(90); doc.text(String(pieT), M, y); y += 2; }
+  if (kind !== 'nota') piePDF(doc, y, conPago(kind, titulo));
   return doc;
 }
 
@@ -1997,10 +2021,15 @@ VIEWS.config = () => { const c = cfg();
   <form class="card" id="cfgf" style="display:flex;flex-direction:column;gap:16px"><h2>Nombre del negocio y del programa</h2><div class="grid">${F('Nombre del programa (se ve arriba a la izquierda)', 'sistema', c.sistema, { req: 1 })}${F('Nombre de la empresa (sale en los documentos)', 'empresa', c.empresa, { req: 1 })}</div>
   <h2>Logo</h2><div class="logoset"><div>${logoImg('logo-side', 'Logo actual')}</div><div style="display:flex;flex-direction:column;gap:8px;min-width:0;flex:1"><p class="muted small" style="margin:0">Al elegir una imagen nueva, cambia en todo el programa: inicio, menú, pantalla de entrada y los PDF de facturas, cotizaciones y notas.</p><input type="file" id="logofile" accept="image/*" aria-label="Elegir logo nuevo"><div><button type="button" class="btn" id="logoreset">Restaurar logo original</button></div></div></div>
   <h2>Datos fiscales y de contacto</h2><div class="grid">${F('RUC', 'ruc', c.ruc)}${F('DV', 'dv', c.dv)}${F('Teléfono', 'telefono', c.telefono)}${F('Correo', 'email', c.email, { type: 'email' })}${F('Dirección', 'direccion', c.direccion, { cls: 'wide' })}${F('Texto al pie de los documentos', 'pie', c.pie, { cls: 'wide' })}</div>
+  <h2>Pie de facturas, cotizaciones y órdenes</h2><div class="grid">${F('Teléfonos de WhatsApp', 'telPie', c.telPie, { cls: 'wide' })}</div>
+  <label class="f"><span>Datos para el pago (salen en facturas y cotizaciones)</span><textarea name="datosPago" rows="9" placeholder="Banco, tipo de cuenta, número y titular">${esc(c.datosPago)}</textarea></label>
+  <div class="grid">${PIE_LOGOS.map(([k, n]) => `<div class="f"><span>Logo de ${n}</span>${c[k] ? `<img src="${esc(c[k])}" alt="${n}" style="height:40px;width:auto;align-self:flex-start">` : ''}<input type="file" class="pielogo" data-k="${k}" accept="image/*" aria-label="Logo de ${n}"></div>`).join('')}</div>
+  <div><button class="btn pri" type="submit">Guardar cambios</button></div>
   <h2>Reglas</h2><div class="grid">${F('ITBMS general (%) — por defecto 7', 'itbms', c.itbms, { type: 'number', step: '0.01', min: 0, attr: 'max="100"' })}${F('Fondo inicial de caja menuda', 'fondoCaja', c.fondoCaja, { type: 'number', step: '0.01', min: 0 })}${F('Permitir vender sin existencia (stock negativo)', 'stockNegativo', c.stockNegativo, { type: 'check' })}${F('Gastos generales a repartir en cada orden (% de la venta). Sugerido: ' + gastoGenSug() + ' %', 'gastoGenPct', c.gastoGenPct || '', { type: 'number', step: '0.1', min: 0 })}${F('Cerrar sesión tras estos minutos sin actividad (0 = nunca)', 'minutosInactividad', c.minutosInactividad == null ? 30 : c.minutosInactividad, { type: 'number', step: '1', min: 0 })}${F('Contar la venta como ingreso solo cuando la factura está cobrada', 'ingresoAlCobrar', c.ingresoAlCobrar !== false, { type: 'check' })}</div>
   <h2>Prefijos de numeración</h2><p class="muted small" style="margin:-8px 0 0">El número siguiente sigue la secuencia guardada. Cambiar un prefijo solo afecta a los documentos nuevos.</p><div class="grid">${F('Facturas', 'pFac', c.pFac)}${F('Cotizaciones', 'pCot', c.pCot)}${F('Notas de crédito', 'pNc', c.pNc)}${F('Compras', 'pCom', c.pCom)}${F('Vales de caja', 'pCaja', c.pCaja)}</div>
   <h2>Google Drive</h2><p class="muted small" style="margin:-8px 0 0">Cada documento y cada archivo descargado se guarda también en su carpeta de Drive. Pega el ID de la carpeta (la parte final de su enlace en Drive).</p><div class="grid">${F('Carpeta «prixma ordenes de trabajo»', 'driveOrdenes', c.driveOrdenes)}${F('Carpeta «prixma ordenes vencidas» (más de 15 días)', 'driveOrdVencidas', c.driveOrdVencidas)}${F('Carpeta «prixma facturas» (facturas y notas de crédito)', 'driveFacturas', c.driveFacturas)}${F('Carpeta «prixma cotización»', 'driveCotizaciones', c.driveCotizaciones)}${F('Carpeta de notas de crédito', 'driveNotas', c.driveNotas)}${F('Carpeta del control de inventario', 'driveInventario', c.driveInventario)}${F('Carpeta de compras', 'driveCompras', c.driveCompras)}${F('Carpeta de caja menuda', 'driveCaja', c.driveCaja)}${F('Carpeta de contabilidad', 'driveContabilidad', c.driveContabilidad)}${F('Carpeta de facturas recibidas (fotos)', 'driveRecibidas', c.driveRecibidas)}${F('Carpeta de clientes', 'driveClientes', c.driveClientes)}${F('Carpeta de respaldos', 'driveRespaldos', c.driveRespaldos)}${F('Guardar en Drive automáticamente (facturas: solo cuando quedan cobradas)', 'driveAuto', c.driveAuto, { type: 'check' })}</div><div><button class="btn pri" type="submit">Guardar cambios</button></div></form>`; };
 AFTER.config = () => {
+  document.querySelectorAll('.pielogo').forEach(el => el.addEventListener('change', async e => { const f = e.target.files[0], k = el.dataset.k; if (!f) return; try { const im = await imgToJpeg(f, 320, .9); await Store.put('settings', 'main', Object.assign({}, Store.col('settings').main || {}, { [k]: im.u, [k + 'R']: im.r })); toast('Logo guardado'); } catch (er) { toast(er.message, 'bad'); } }));
   $('#logofile').addEventListener('change', async e => { const f = e.target.files[0]; if (!f) return; try { const im = await imgToJpeg(f, 640, .88); await Store.put('settings', 'main', Object.assign({}, Store.col('settings').main || {}, { logo: im.u, logoR: im.r })); toast('Logo actualizado en todo el programa'); } catch (er) { toast(er.message, 'bad'); } });
   $('#logoreset').addEventListener('click', async () => { try { await Store.put('settings', 'main', Object.assign({}, Store.col('settings').main || {}, { logo: '', logoR: 0 })); toast('Logo original restaurado'); } catch (er) { toast(er.message, 'bad'); } });
   $('#cfgf').addEventListener('submit', async e => { e.preventDefault(); const f = e.target; const d = Object.fromEntries(new FormData(f)); d.stockNegativo = f.querySelector('[name=stockNegativo]').checked; d.ingresoAlCobrar = f.querySelector('[name=ingresoAlCobrar]').checked; d.driveAuto = f.querySelector('[name=driveAuto]').checked; d.itbms = num(d.itbms); d.fondoCaja = num(d.fondoCaja); d.gastoGenPct = num(d.gastoGenPct); d.minutosInactividad = Math.max(0, Math.round(num(d.minutosInactividad))); try { await Store.put('settings', 'main', Object.assign({}, Store.col('settings').main || {}, d)); toast('Configuración guardada'); } catch (er) { toast(er.message, 'bad'); } }); };
