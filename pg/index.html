@@ -733,16 +733,25 @@ const ordVencida = d => !!d && d.validez && cotEtapa(d) === 'orden' && today() >
 const ordFolder = (kd, d) => kd === 'cotizacion' ? (ordVencida(d) ? 'driveOrdVencidas' : 'driveOrdenes') : 'driveOrdenes';
 function orderModal(id, kind) {
   kind = kind || 'factura'; const d = findDoc(kind, id); if (!d) return;
-  openModal(`Orden de trabajo · ${d.numero}`, `<div class="dbar noprint"><button type="button" class="btn pri" data-act="ordenPdf" data-kind="${kind}" data-id="${id}">Descargar PDF sin precios</button></div>${orderHTML(d)}`, { wide: true, noFooter: true, noFocus: true });
+  openModal(`Orden de trabajo · ${d.numero}`, `<div class="dbar noprint"><button type="button" class="btn pri" data-act="ordenPdf" data-kind="${kind}" data-id="${id}">Descargar PDF sin precios</button><button type="button" class="btn pri" data-act="shareOrden" data-kind="${kind}" data-id="${id}">Compartir PDF</button></div>${orderHTML(d)}`, { wide: true, noFooter: true, noFocus: true });
 }
 function viewDoc(kind, id) {
   const d = findDoc(kind, id); if (!d) return;
   const f = kind === 'factura';
-  openModal(`${TIT[kind]} ${d.numero}`, `<div class="dbar noprint"><button type="button" class="btn" data-act="pdf" data-kind="${kind}" data-id="${id}">Descargar PDF</button>${kind === 'factura' && can('recurrentes') ? `<button type="button" class="btn" data-act="recNueva" data-id="${id}">Repetir esta factura…</button>` : ''}${kind === 'cotizacion' ? `<button type="button" class="btn" data-act="cotOrden" data-id="${id}">Orden de trabajo</button><button type="button" class="btn" data-act="cotProc" data-id="${id}">Orden de proceso</button>` : ''}${inArtifact ? `<button type="button" class="btn" data-act="mailDoc" data-kind="${kind}" data-id="${id}">Enviar por correo</button>` : ''}${canDriveUp ? `<button type="button" class="btn" data-act="driveDoc" data-kind="${kind}" data-id="${id}">${d.drive ? 'Volver a guardar en Drive' : 'Guardar en Drive'}</button>` : ''}${inArtifact ? '' : '<button type="button" class="btn" data-act="print">Imprimir</button>'}${f && d.etapa === 'produccion' && !vals('notas').some(n => n.facturaNumero === d.numero) ? `<button type="button" class="btn pri" data-act="editFac" data-id="${id}">Editar factura en proceso</button>` : ''}${f ? `<button type="button" class="btn" data-act="orden" data-id="${id}">Orden de producción (sin precios)</button>` : ''}${f && can('notas') ? `<button type="button" class="btn" data-act="newNc" data-id="${id}">Nota de crédito</button>` : ''}${kind === 'cotizacion' && d.estado !== 'facturada' ? `<button type="button" class="btn pri" data-act="cotFacturar" data-id="${id}">Aprobada: convertir en factura</button>` : ''}</div>${docHTML(kind, d)}`, { wide: true, noFooter: true, noFocus: true });
+  openModal(`${TIT[kind]} ${d.numero}`, `<div class="dbar noprint"><button type="button" class="btn" data-act="pdf" data-kind="${kind}" data-id="${id}">Descargar PDF</button><button type="button" class="btn pri" data-act="sharePdf" data-kind="${kind}" data-id="${id}">Compartir PDF</button>${kind === 'factura' && can('recurrentes') ? `<button type="button" class="btn" data-act="recNueva" data-id="${id}">Repetir esta factura…</button>` : ''}${kind === 'cotizacion' ? `<button type="button" class="btn" data-act="cotOrden" data-id="${id}">Orden de trabajo</button><button type="button" class="btn" data-act="cotProc" data-id="${id}">Orden de proceso</button>` : ''}${inArtifact ? `<button type="button" class="btn" data-act="mailDoc" data-kind="${kind}" data-id="${id}">Enviar por correo</button>` : ''}${canDriveUp ? `<button type="button" class="btn" data-act="driveDoc" data-kind="${kind}" data-id="${id}">${d.drive ? 'Volver a guardar en Drive' : 'Guardar en Drive'}</button>` : ''}${inArtifact ? '' : '<button type="button" class="btn" data-act="print">Imprimir</button>'}${f && d.etapa === 'produccion' && !vals('notas').some(n => n.facturaNumero === d.numero) ? `<button type="button" class="btn pri" data-act="editFac" data-id="${id}">Editar factura en proceso</button>` : ''}${f ? `<button type="button" class="btn" data-act="orden" data-id="${id}">Orden de producción (sin precios)</button>` : ''}${f && can('notas') ? `<button type="button" class="btn" data-act="newNc" data-id="${id}">Nota de crédito</button>` : ''}${kind === 'cotizacion' && d.estado !== 'facturada' ? `<button type="button" class="btn pri" data-act="cotFacturar" data-id="${id}">Aprobada: convertir en factura</button>` : ''}</div>${docHTML(kind, d)}`, { wide: true, noFooter: true, noFocus: true });
 }
 async function saveFile(name, data) {
   if (dl) { try { await dl.save({ filename: name, data }); return; } catch (e) { if (e && e.code === 'declined') return; if (e && e.code !== 'unavailable' && e.code !== 'not_granted') { toast('No se pudo guardar el archivo', 'bad'); return; } } }
   const blob = new Blob([data]); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+/* Abre el menú de compartir del celular con el PDF. Si el equipo no lo permite, lo descarga. */
+async function compartirPDF(name, doc) {
+  const data = doc.output('arraybuffer');
+  let file = null; try { file = new File([data], name, { type: 'application/pdf' }); } catch (e) { }
+  if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: name }); return; } catch (e) { if (e && e.name === 'AbortError') return; }
+  }
+  await saveFile(name, data); toast('No se pudo abrir el menú de compartir. El PDF se descargó.', 'bad');
 }
 const csvCell = v => { const s = String(v ?? ''); return /[",\n;]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
 const CSVF = { facturas: 'driveFacturas', cotizaciones: 'driveCotizaciones', notas: 'driveNotas', compras: 'driveCompras', caja: 'driveCaja', clientes: 'driveClientes', inventario: 'driveInventario', contabilidad: 'driveContabilidad', analisis: 'driveContabilidad', ventas: 'driveContabilidad', compemp: 'driveRecibidas' };
@@ -2074,6 +2083,8 @@ const A = {
   newCliEd: () => cliModal(null, id => { S.editor.doc.clienteId = id; }), newProvEd: () => provModal(null, id => { S.editor.doc.proveedorId = id; }),
   view: t => viewDoc(t.dataset.kind, t.dataset.id),
   viewFromModal: t => { const k = t.dataset.kind, id = t.dataset.id; closeModalSilent(); setTimeout(() => viewDoc(k, id), 0); },
+  sharePdf: async t => { const d = findDoc(t.dataset.kind, t.dataset.id); const doc = makePDF(t.dataset.kind, d); if (doc) await compartirPDF(`${d.numero}.pdf`, doc); },
+  shareOrden: async t => { const d = findDoc(t.dataset.kind, t.dataset.id); const doc = makeOrderPDF(d); if (!doc) return; const nm = `ORDEN-${d.numero}.pdf`; await compartirPDF(nm, doc); const kd = t.dataset.kind; await ordRec(kd, t.dataset.id, nm, await toDriveCopy(ordFolder(kd, d), nm, new Uint8Array(doc.output('arraybuffer')), 'application/pdf')); },
   pdf: async t => { const d = findDoc(t.dataset.kind, t.dataset.id); const doc = makePDF(t.dataset.kind, d); if (doc) await saveFile(`${d.numero}.pdf`, doc.output('arraybuffer')); },
   print: () => { try { window.print(); } catch (e) { toast('Descarga el PDF para imprimir.', 'bad'); } },
   newNc: t => { const id = t.dataset.id; closeModalSilent(); setTimeout(() => ncModal(id), 0); }, pickNc: () => pickNc(),
@@ -2308,7 +2319,7 @@ Object.assign(A, {
 document.addEventListener('click', async e => {
   const t = e.target.closest('[data-act]'); if (!t) return; const fn = A[t.dataset.act]; if (!fn) return;
   { const G = { cotEstadoSet: 'cotizaciones', cotRenovar: 'cotizaciones', cotEliminar: 'cotizaciones', cotFacturar: 'cotizaciones', markPaid: 'facturas', abono: 'facturas', setEtapa: 'facturas', delFac: 'facturas', delNc: 'notas' }; if (G[t.dataset.act] && t.dataset.id && busyDoc(G[t.dataset.act], t.dataset.id)) return; }
-  if (S.user && S.user.rol === 'colaborador' && !['go', 'ordSeg', 'cotOrden', 'orden', 'ordenPdf', 'mclose', 'myPw', 'logout', 'tab', 'print'].includes(t.dataset.act)) return toast('Tu usuario solo puede ver órdenes de trabajo.', 'bad');
+  if (S.user && S.user.rol === 'colaborador' && !['go', 'ordSeg', 'cotOrden', 'orden', 'ordenPdf', 'shareOrden', 'mclose', 'myPw', 'logout', 'tab', 'print'].includes(t.dataset.act)) return toast('Tu usuario solo puede ver órdenes de trabajo.', 'bad');
   if (t.tagName === 'A') e.preventDefault();
   try { await fn(t); } catch (err) { toast(err.message || 'Ocurrió un error', 'bad'); }
 });
