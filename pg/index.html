@@ -939,7 +939,7 @@ async function autoBackup() {
     await Store.put('settings', 'respaldoAuto', { fecha: today() });
   } catch (e) { S.bkDone = false; }
 }
-function avisosHTML() {
+function avisosLista() {
   const t = today(), col = S.user.rol === 'colaborador', A_ = [];
   const ords = vals('cotizaciones').filter(c => cotEtapa(c) === 'orden' && c.estado !== 'facturada');
   const atras = ords.filter(c => c.entrega && c.entrega < t).length, prox = ords.filter(c => c.entrega && c.entrega >= t && c.entrega <= addDaysISO(t, 2)).length;
@@ -960,12 +960,16 @@ function avisosHTML() {
     if (can('analisis')) { try { const pc = proyCaja(journal()); if (pc.min.saldo < 0) A_.push(['bad', `Proyección de caja: podría quedar en negativo la semana del ${fmtDate(pc.min.ini)} (${money(pc.min.saldo)})`, 'analisis', 'proy']); } catch (e) { } }
     const low = vals('productos').filter(p => p.activo !== false && p.tipo !== 'servicio' && (p.stock || 0) <= (p.minimo || 0)).length; if (low) A_.push(['warn', `${low} producto(s) con stock bajo`, 'inventario', '']);
   }
+  return A_;
+}
+function avisosHTML() {
+  const A_ = avisosLista();
   if (!A_.length) return '';
   return `<div class="card" style="margin:12px 0"><h2 style="margin-bottom:8px">Avisos</h2><div style="display:flex;flex-direction:column;gap:6px">${A_.map(a => `<button type="button" class="btn" style="justify-content:flex-start;text-align:left" data-act="go" data-v="${a[2]}" data-tab="${a[3]}">${badge(a[0] === 'bad' ? 'Urgente' : a[0] === 'good' ? 'Listo' : 'Atención', a[0])} ${esc(a[1])}</button>`).join('')}</div></div>`;
 }
 VIEWS.inicio = () => {
-  const c = cfg();
-  return `<div class="home"><div class="hbar"><span><b>${esc(S.user.nombre)}</b> · ${ROLES[S.user.rol]}</span><button type="button" class="btn sm" data-act="myPw">Contraseña</button>${instBtn('btn sm')}<button type="button" class="btn sm" data-act="logout">Salir</button><span class="net ${Store.db ? '' : 'loc'}">${Store.db ? 'En línea' : 'Local'}</span></div>
+  const c = cfg(); setTimeout(() => notifTick(false), 1500);
+  return `<div class="home"><div class="hbar"><span><b>${esc(S.user.nombre)}</b> · ${ROLES[S.user.rol]}</span><button type="button" class="btn sm" data-act="myPw">Contraseña</button><button type="button" class="btn sm" data-act="notif">Notificaciones</button>${instBtn('btn sm')}<button type="button" class="btn sm" data-act="logout">Salir</button><span class="net ${Store.db ? '' : 'loc'}">${Store.db ? 'En línea' : 'Local'}</span></div>
   <div class="hero">${logoImg('logo-hero')}<h1 class="sr">${esc(c.sistema)}</h1>${c.empresa !== c.sistema ? `<p>${esc(c.empresa)}</p>` : ''}
   ${S.user.rol === 'colaborador' ? '' : `<div class="hgo"><button type="button" class="btn pri" data-act="newFac">Nueva factura</button><button type="button" class="btn" data-act="newCot">Nueva cotización</button><button type="button" class="btn" data-act="go" data-v="cotizaciones" data-tab="orden">Órdenes de trabajo y proceso</button></div>`}</div>
   ${avisosHTML()}<div class="hgrid">${HOME.filter(h => can(h[0])).map(h => `<button type="button" class="hb" style="--c:${h[3]}" data-act="go" data-v="${h[0]}" ${h[4] ? `data-tab="${h[4]}"` : 'data-tab="vigentes"'}><b>${h[1]}</b><span>${h[2]}</span></button>`).join('')}</div></div>`;
@@ -2348,6 +2352,46 @@ Object.assign(A, {
   recDel: t => { const r = recList().find(x => x.id === t.dataset.id); if (!r) return; openModal('Eliminar plantilla', `<p style="margin:0">Se elimina la plantilla de <b>${esc(r.nombre)}</b>. Las facturas ya emitidas no se tocan.</p>`, { saveText: 'Eliminar', onSave: async () => { await recSave(recList().filter(x => x.id !== r.id)); toast('Plantilla eliminada'); } }); },
   contPaquete: () => contPaqueteModal()
 });
+/* ---- Notificaciones de pendientes (por dispositivo; tú decides qué activar) ---- */
+const NCATS = [['ordenes', 'Órdenes de trabajo (atrasadas, por entregar, listas)'], ['cobros', 'Facturas por cobrar'], ['pagos', 'Compras y facturas por pagar'], ['cotizaciones', 'Cotizaciones por vencer o vencidas'], ['recurrentes', 'Facturas recurrentes por emitir'], ['finanzas', 'Presupuesto y proyección de caja'], ['stock', 'Productos con poco stock']];
+const notifOK = () => !inArtifact && 'Notification' in window && 'serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost');
+const notifPrefs = () => { try { const p = JSON.parse(localStorage.getItem('prixma_notif') || 'null'); if (p) return p; } catch (e) { } return { on: false, cats: Object.fromEntries(NCATS.map(c => [c[0], true])) }; };
+const notifSave = p => { try { localStorage.setItem('prixma_notif', JSON.stringify(p)); } catch (e) { } };
+const notifCat = a => /proveedores/.test(a[1]) ? 'pagos' : a[2] === 'ordenes' || a[3] === 'orden' ? 'ordenes' : a[2] === 'facturas' ? 'cobros' : a[2] === 'cotizaciones' ? 'cotizaciones' : a[2] === 'recurrentes' ? 'recurrentes' : a[2] === 'analisis' ? 'finanzas' : a[2] === 'inventario' ? 'stock' : 'otros';
+async function notifShow(title, body, data, tag) {
+  const o = { body, icon: 'icon-192.png', badge: 'icon-192.png', tag: tag || 'prixma', data: data || {}, renotify: false };
+  try { const reg = await navigator.serviceWorker.getRegistration(); if (reg && reg.showNotification) { await reg.showNotification(title, o); return true; } } catch (e) { }
+  try { new Notification(title, o); return true; } catch (e) { return false; }
+}
+async function notifTick(force) {
+  try {
+    if (!notifOK() || !S.user) return;
+    const p = notifPrefs(); if (!p.on || Notification.permission !== 'granted') return;
+    let sent = {}; try { sent = JSON.parse(localStorage.getItem('prixma_notif_sent') || '{}'); } catch (e) { }
+    const t = today(); Object.keys(sent).forEach(k => { if (sent[k] !== t) delete sent[k]; });
+    const list = avisosLista().filter(a => p.cats[notifCat(a)] !== false && notifCat(a) !== 'otros');
+    const nuevos = list.filter(a => force || sent[a[1]] !== t); if (!nuevos.length) return;
+    if (nuevos.length === 1) await notifShow('Prixma Art', nuevos[0][1], { v: nuevos[0][2], tab: nuevos[0][3] }, notifCat(nuevos[0]));
+    else await notifShow(`Prixma Art · ${nuevos.length} pendientes`, nuevos.slice(0, 4).map(a => '• ' + a[1]).join('\n') + (nuevos.length > 4 ? `\n… y ${nuevos.length - 4} más` : ''), { v: 'inicio', tab: '' }, 'resumen');
+    nuevos.forEach(a => { sent[a[1]] = t; }); try { localStorage.setItem('prixma_notif_sent', JSON.stringify(sent)); } catch (e) { }
+  } catch (e) { }
+}
+function notifModal() {
+  const ok = notifOK(), p = notifPrefs(), perm = ok ? Notification.permission : 'unsupported';
+  const estado = !ok ? 'Las notificaciones solo funcionan en la versión publicada (https) y en el navegador o la app instalada del celular. Aquí no están disponibles.' : perm === 'denied' ? 'El navegador tiene las notificaciones bloqueadas para este sitio. Actívalas en los ajustes del navegador o de la app y vuelve a intentar.' : perm === 'granted' && p.on ? 'Activadas en este dispositivo.' : 'Desactivadas en este dispositivo.';
+  openModal('Notificaciones', `<p class="muted" style="margin:0">${esc(estado)}</p>${ok && perm !== 'denied' ? `<div class="grid">${F('Recibir notificaciones de pendientes en este dispositivo', 'on', p.on && perm === 'granted', { type: 'check', cls: 'wide' })}<div class="wide"><b class="small">Qué quieres que te avise</b></div>${NCATS.map(c => F(c[1], 'c_' + c[0], p.cats[c[0]] !== false, { type: 'check', cls: 'wide' })).join('')}</div><p class="note small" style="margin:0">La elección vale solo para este dispositivo. Te avisa una vez al día de cada pendiente y al tocarla se abre la sección. Funciona mientras la app esté abierta o abierta en segundo plano; con la app cerrada del todo el teléfono no la despierta.</p>` : ''}${ok && perm !== 'denied' ? '<div class="bar"><button type="button" class="btn" data-act="notifProbar">Enviar notificación de prueba</button></div>' : ''}`, {
+    saveText: ok && perm !== 'denied' ? 'Guardar' : 'Cerrar', onSave: async d => {
+      if (!ok || perm === 'denied') return;
+      const np = { on: !!d.on, cats: Object.fromEntries(NCATS.map(c => [c[0], !!d['c_' + c[0]]])) };
+      if (np.on && Notification.permission !== 'granted') { const r = await Notification.requestPermission(); if (r !== 'granted') { np.on = false; notifSave(np); throw new Error('No diste permiso en el navegador, así que quedaron desactivadas.'); } }
+      notifSave(np); toast(np.on ? 'Notificaciones activadas' : 'Notificaciones desactivadas'); if (np.on) notifTick(false);
+    }
+  });
+}
+if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', e => { const g = e.data && e.data.prixmaGo; if (g && S.user && g.v) { try { A.go({ dataset: { v: g.v, tab: g.tab || '' } }); } catch (er) { } } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) notifTick(false); });
+setInterval(() => notifTick(false), 5 * 60 * 1000);
+Object.assign(A, { notif: () => notifModal(), notifProbar: async () => { if (!notifOK()) return; if (Notification.permission !== 'granted') { const r = await Notification.requestPermission(); if (r !== 'granted') return toast('Sin permiso del navegador para notificar', 'bad'); } const ok = await notifShow('Prixma Art', 'Así se verán tus avisos de pendientes.', { v: 'inicio', tab: '' }, 'prueba'); toast(ok ? 'Notificación enviada' : 'No se pudo mostrar la notificación', ok ? '' : 'bad'); } });
 document.addEventListener('click', async e => {
   const t = e.target.closest('[data-act]'); if (!t) return; const fn = A[t.dataset.act]; if (!fn) return;
   { const G = { cotEstadoSet: 'cotizaciones', cotRenovar: 'cotizaciones', cotEliminar: 'cotizaciones', cotFacturar: 'cotizaciones', markPaid: 'facturas', abono: 'facturas', setEtapa: 'facturas', delFac: 'facturas', delNc: 'notas' }; if (G[t.dataset.act] && t.dataset.id && busyDoc(G[t.dataset.act], t.dataset.id)) return; }

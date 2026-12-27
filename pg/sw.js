@@ -7,3 +7,11 @@ self.addEventListener('fetch', e => {
   if (r.method !== 'GET' || u.origin !== location.origin) return;
   e.respondWith(fetch(r).then(res => { if (res && res.ok) { const cp = res.clone(); caches.open(CACHE).then(c => c.put(r, cp)).catch(() => { }); } return res; }).catch(() => caches.match(r).then(m => m || (r.mode === 'navigate' ? caches.match('./') : undefined))));
 });
+/* Al tocar una notificación se abre la app en la sección del pendiente. */
+self.addEventListener('notificationclick', e => {
+  e.notification.close(); const d = e.notification.data || {};
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(cs => {
+    if (cs.length) { cs[0].focus(); cs[0].postMessage({ prixmaGo: d }); return; }
+    return self.clients.openWindow('./');
+  }));
+});
