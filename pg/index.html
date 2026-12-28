@@ -972,7 +972,7 @@ VIEWS.inicio = () => {
   return `<div class="home"><div class="hbar"><span><b>${esc(S.user.nombre)}</b> · ${ROLES[S.user.rol]}</span><button type="button" class="btn sm" data-act="myPw">Contraseña</button><button type="button" class="btn sm" data-act="notif">Notificaciones</button>${instBtn('btn sm')}<button type="button" class="btn sm" data-act="logout">Salir</button><span class="net ${Store.db ? '' : 'loc'}">${Store.db ? 'En línea' : 'Local'}</span></div>
   <div class="hero">${logoImg('logo-hero')}<h1 class="sr">${esc(c.sistema)}</h1>${c.empresa !== c.sistema ? `<p>${esc(c.empresa)}</p>` : ''}
   ${S.user.rol === 'colaborador' ? '' : `<div class="hgo"><button type="button" class="btn pri" data-act="newFac">Nueva factura</button><button type="button" class="btn" data-act="newCot">Nueva cotización</button><button type="button" class="btn" data-act="go" data-v="cotizaciones" data-tab="orden">Órdenes de trabajo y proceso</button></div>`}</div>
-  ${avisosHTML()}<div class="hgrid">${HOME.filter(h => can(h[0])).map(h => `<button type="button" class="hb" style="--c:${h[3]}" data-act="go" data-v="${h[0]}" ${h[4] ? `data-tab="${h[4]}"` : 'data-tab="vigentes"'}><b>${h[1]}</b><span>${h[2]}</span></button>`).join('')}</div></div>`;
+  ${avisosHTML()}<div class="hgrid">${HOME.filter(h => can(h[0])).map(h => `<button type="button" class="hb" style="--c:${h[3]}" data-act="go" data-v="${h[0]}" ${h[4] ? `data-tab="${h[4]}"` : 'data-tab="vigentes"'}><b>${h[1]}</b><span>${h[2]}</span></button>`).join('')}</div><p class="muted small" style="text-align:center;margin:14px 0 0">Versión ${APP_VER} · <button type="button" class="btn sm" data-act="updBuscar">Buscar actualización</button></p></div>`;
 };
 
 /* ---- Clientes ---- */
@@ -2024,7 +2024,7 @@ function userModal(id) {
 
 /* ---- Configuración ---- */
 VIEWS.config = () => { const c = cfg();
-  return `${head('Configuración', 'Solo el administrador puede cambiar estos datos')}
+  return `${head('Configuración', 'Solo el administrador puede cambiar estos datos')}<div class="card" style="margin-bottom:12px;display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap"><div><h2 style="margin:0">Versión del programa</h2><p class="muted small" style="margin:4px 0 0">Instalada: <b>${APP_VER}</b>${UPD.nueva ? ` · Disponible: <b>${esc(UPD.nueva)}</b>` : ''}</p></div><div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn" data-act="updBuscar">Buscar actualización</button>${UPD.nueva ? '<button type="button" class="btn pri" data-act="appUpdate">Actualizar ahora</button>' : ''}</div></div>
   <form class="card" id="cfgf" style="display:flex;flex-direction:column;gap:16px"><h2>Nombre del negocio y del programa</h2><div class="grid">${F('Nombre del programa (se ve arriba a la izquierda)', 'sistema', c.sistema, { req: 1 })}${F('Nombre de la empresa (sale en los documentos)', 'empresa', c.empresa, { req: 1 })}</div>
   <h2>Logo</h2><div class="logoset"><div>${logoImg('logo-side', 'Logo actual')}</div><div style="display:flex;flex-direction:column;gap:8px;min-width:0;flex:1"><p class="muted small" style="margin:0">Al elegir una imagen nueva, cambia en todo el programa: inicio, menú, pantalla de entrada y los PDF de facturas, cotizaciones y notas.</p><input type="file" id="logofile" accept="image/*" aria-label="Elegir logo nuevo"><div><button type="button" class="btn" id="logoreset">Restaurar logo original</button></div></div></div>
   <h2>Datos fiscales y de contacto</h2><div class="grid">${F('RUC', 'ruc', c.ruc)}${F('DV', 'dv', c.dv)}${F('Teléfono', 'telefono', c.telefono)}${F('Correo', 'email', c.email, { type: 'email' })}${F('Dirección', 'direccion', c.direccion, { cls: 'wide' })}${F('Texto al pie de los documentos', 'pie', c.pie, { cls: 'wide' })}</div>
@@ -2392,6 +2392,35 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('mess
 document.addEventListener('visibilitychange', () => { if (!document.hidden) notifTick(false); });
 setInterval(() => notifTick(false), 5 * 60 * 1000);
 Object.assign(A, { notif: () => notifModal(), notifProbar: async () => { if (!notifOK()) return; if (Notification.permission !== 'granted') { const r = await Notification.requestPermission(); if (r !== 'granted') return toast('Sin permiso del navegador para notificar', 'bad'); } const ok = await notifShow('Prixma Art', 'Así se verán tus avisos de pendientes.', { v: 'inicio', tab: '' }, 'prueba'); toast(ok ? 'Notificación enviada' : 'No se pudo mostrar la notificación', ok ? '' : 'bad'); } });
+/* ---- Versión del programa y actualización en línea ---- */
+const APP_VER = '2026.12.28';
+const updOK = () => !inArtifact && (location.protocol === 'https:' || location.hostname === 'localhost') && !!window.fetch;
+let UPD = { nueva: '', ult: 0 };
+function updBar() {
+  let b = document.getElementById('updbar');
+  if (!UPD.nueva) { if (b) b.remove(); return; }
+  if (!b) { b = document.createElement('div'); b.id = 'updbar'; b.style.cssText = 'position:fixed;left:0;right:0;bottom:0;z-index:9999;background:#1d4ed8;color:#fff;padding:10px max(14px,env(safe-area-inset-left,0px)) calc(10px + env(safe-area-inset-bottom,0px));display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;font:14px system-ui,sans-serif'; document.body.appendChild(b); }
+  b.innerHTML = `<span>Hay una versión nueva del programa (${esc(UPD.nueva)}).</span><span style="display:flex;gap:8px"><button type="button" class="btn sm" data-act="appUpdate" style="background:#fff;color:#1d4ed8;border:0;font-weight:600">Actualizar ahora</button><button type="button" class="btn sm" data-act="updLater" style="background:transparent;color:#fff;border:1px solid #fff8">Después</button></span>`;
+}
+async function updCheck(manual) {
+  if (!updOK()) { if (manual) toast('La actualización en línea solo funciona en la versión publicada (https).', 'bad'); return null; }
+  try {
+    const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' }); if (!r.ok) throw new Error('http ' + r.status);
+    const j = await r.json(); UPD.ult = Date.now(); UPD.nueva = j.v && j.v !== APP_VER ? j.v : ''; updBar();
+    if (manual) toast(UPD.nueva ? 'Hay una versión nueva: ' + UPD.nueva : 'Ya tienes la versión más reciente (' + APP_VER + ')');
+    return UPD.nueva;
+  } catch (e) { if (manual) toast('No se pudo buscar la actualización. Revisa tu conexión.', 'bad'); return null; }
+}
+async function updApply() {
+  if (S.editor) return toast('Guarda o cierra el documento que tienes abierto y luego actualiza.', 'bad');
+  toast('Actualizando…');
+  try { const rs = await navigator.serviceWorker.getRegistrations(); await Promise.all(rs.map(x => x.unregister())); } catch (e) { }
+  try { const ks = await caches.keys(); await Promise.all(ks.map(k => caches.delete(k))); } catch (e) { }
+  try { await fetch(location.pathname, { cache: 'reload' }); } catch (e) { }
+  location.reload();
+}
+if (updOK()) { setTimeout(() => updCheck(false), 4000); setInterval(() => updCheck(false), 30 * 60 * 1000); document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - UPD.ult > 5 * 60 * 1000) updCheck(false); }); }
+Object.assign(A, { appUpdate: () => updApply(), updLater: () => { const b = document.getElementById('updbar'); if (b) b.remove(); }, updBuscar: () => updCheck(true) });
 document.addEventListener('click', async e => {
   const t = e.target.closest('[data-act]'); if (!t) return; const fn = A[t.dataset.act]; if (!fn) return;
   { const G = { cotEstadoSet: 'cotizaciones', cotRenovar: 'cotizaciones', cotEliminar: 'cotizaciones', cotFacturar: 'cotizaciones', markPaid: 'facturas', abono: 'facturas', setEtapa: 'facturas', delFac: 'facturas', delNc: 'notas' }; if (G[t.dataset.act] && t.dataset.id && busyDoc(G[t.dataset.act], t.dataset.id)) return; }
