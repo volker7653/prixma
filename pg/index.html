@@ -629,7 +629,7 @@ async function edSave() {
       toast(`Factura ${numero} emitida`); S.editor = null; S.view = 'facturas'; S.stale = false; render(); viewDoc('factura', id); autoArchiveFac(id);
     } else if (kind === 'cotizacion') {
       const id = ed.id || uid(); let doc;
-      if (ed.id) { doc = cl(Store.col('cotizaciones')[ed.id]); Object.assign(doc, { modoPrecio: 'mas', descPct: dpct, descuento: t.descuento, clienteId: d.clienteId || '', cli: cliSnap(d.clienteId), fecha: d.fecha, lineas, subtotal: t.subtotal, itbms: t.itbms, total: t.total, validez: d.validez, sinItbms: !!d.sinItbms, abonoPct: d.abonoPct == null ? 50 : Math.max(0, Math.min(100, num(d.abonoPct))), entrega: d.entrega || '', atencion: (d.atencion || '').trim(), descripcion: (d.descripcion || '').trim(), notas: d.notas || '' }); }
+      if (ed.id) { doc = cl(Store.col('cotizaciones')[ed.id]); delete doc.firma; Object.assign(doc, { modoPrecio: 'mas', descPct: dpct, descuento: t.descuento, clienteId: d.clienteId || '', cli: cliSnap(d.clienteId), fecha: d.fecha, lineas, subtotal: t.subtotal, itbms: t.itbms, total: t.total, validez: d.validez, sinItbms: !!d.sinItbms, abonoPct: d.abonoPct == null ? 50 : Math.max(0, Math.min(100, num(d.abonoPct))), entrega: d.entrega || '', atencion: (d.atencion || '').trim(), descripcion: (d.descripcion || '').trim(), notas: d.notas || '' }); }
       else {
         const n = (await cotTomar('COT_libres')) || await Store.nextNum('COT'); const nCli = d.clienteId ? ((await cotTomar('cli_' + d.clienteId + '_COT_libres')) || await Store.nextNum('cli_' + d.clienteId + '_COT')) : null;
         doc = { numero: c.pCot + pad(n), nCliente: nCli, clienteId: d.clienteId || '', cli: cliSnap(d.clienteId), fecha: d.fecha, ts: Date.now(), lineas, subtotal: t.subtotal, itbms: t.itbms, total: t.total, descPct: dpct, descuento: t.descuento, validez: d.validez, sinItbms: !!d.sinItbms, abonoPct: d.abonoPct == null ? 50 : Math.max(0, Math.min(100, num(d.abonoPct))), entrega: d.entrega || '', atencion: (d.atencion || '').trim(), descripcion: (d.descripcion || '').trim(), notas: d.notas || '', modoPrecio: 'mas', estado: 'pendiente', usuario: user };
@@ -686,7 +686,7 @@ function docHTML(kind, d, titulo) {
   ${d.descripcion ? `<div class="box" style="white-space:pre-wrap"><b>Descripción del trabajo</b><br>${esc(d.descripcion)}</div>` : ''}
   <table><thead><tr><th class="n">Cant.</th><th>Descripción</th><th class="n">P. unit.${dg ? ' (con ITBMS)' : ''}</th>${fin ? '' : '<th class="n">ITBMS</th>'}<th class="n">Importe${dg ? ' (con ITBMS)' : ''}</th></tr></thead><tbody>${rows}</tbody></table>
   <div class="tt">${fin ? '' : `<div>Subtotal<span>${sign < 0 ? '-' : ''}${money(d.subtotal + (d.descuento || 0))}</span></div>${d.descuento > 0 ? `<div>Descuento ${d.descPct}%<span>${sign < 0 ? '' : '-'}${money(d.descuento)}</span></div>` : ''}<div>ITBMS<span>${sign < 0 ? '-' : ''}${money(d.itbms)}</span></div>`}<div class="g">Total<span>${sign < 0 ? '-' : ''}${money(d.total)}</span></div>${modo === 'global' ? `<div class="muted small">Incluye ITBMS<span>${sign < 0 ? '-' : ''}${money(d.itbms)}</span></div>` : ''}<div class="g" style="display:none">Total<span>${sign < 0 ? '-' : ''}${money(d.total)}</span></div>${d.devolver > 0 ? `<div>Devolución de dinero al cliente<span>${money(d.devolver)}</span></div>` : ''}${(d.abonos || []).length ? `<div>Abonado<span>${money(abonado(d))}</span></div><div class="g">Saldo pendiente<span>${money(saldoF(d))}</span></div>` : ''}</div>${(d.abonos || []).length ? `<div class="foot"><b>Abonos:</b> ${d.abonos.map(a => fmtDate(a.fecha) + ' ' + money(a.monto)).join(' · ')}</div>` : ''}
-  ${d.notas ? `<div class="foot"><b>Notas:</b> ${esc(d.notas)}</div>` : ''}<div class="foot">${esc(titulo === 'Orden de proceso' ? c.empresa + ' · Gracias por su preferencia' : c.pie)}</div>${dg ? `<div class="noprint muted small" style="margin-top:10px">Solo para ti (no sale en el PDF ni al imprimir): precio final con ITBMS incluido. Contabilidad registra subtotal ${money(d.subtotal)} + ITBMS ${money(d.itbms)}.</div>` : ''}${kind === 'nota' ? '' : pieHTML(conPago(kind))}</div>`;
+  ${d.notas ? `<div class="foot"><b>Notas:</b> ${esc(d.notas)}</div>` : ''}<div class="foot">${esc(titulo === 'Orden de proceso' ? c.empresa + ' · Gracias por su preferencia' : c.pie)}</div>${dg ? `<div class="noprint muted small" style="margin-top:10px">Solo para ti (no sale en el PDF ni al imprimir): precio final con ITBMS incluido. Contabilidad registra subtotal ${money(d.subtotal)} + ITBMS ${money(d.itbms)}.</div>` : ''}${kind === 'nota' ? '' : firmaHTML(d, kind, titulo) + pieHTML(conPago(kind))}</div>`;
 }
 function orderHTML(d) {
   const ref = d.validez ? 'Cotización' : 'Factura'; const c = cfg(), cli = d.cli || {};
@@ -764,7 +764,7 @@ function orderModal(id, kind) {
 function viewDoc(kind, id) {
   const d = findDoc(kind, id); if (!d) return;
   const f = kind === 'factura';
-  openModal(`${TIT[kind]} ${d.numero}`, `<div class="dbar noprint"><button type="button" class="btn" data-act="pdf" data-kind="${kind}" data-id="${id}">Descargar PDF</button><button type="button" class="btn pri" data-act="sharePdf" data-kind="${kind}" data-id="${id}">Compartir PDF</button>${kind === 'factura' && can('recurrentes') ? `<button type="button" class="btn" data-act="recNueva" data-id="${id}">Repetir esta factura…</button>` : ''}${kind === 'cotizacion' ? `<button type="button" class="btn" data-act="cotOrden" data-id="${id}">Orden de trabajo</button><button type="button" class="btn" data-act="cotProc" data-id="${id}">Orden de proceso</button>` : ''}${inArtifact ? `<button type="button" class="btn" data-act="mailDoc" data-kind="${kind}" data-id="${id}">Enviar por correo</button>` : ''}${canDriveUp ? `<button type="button" class="btn" data-act="driveDoc" data-kind="${kind}" data-id="${id}">${d.drive ? 'Volver a guardar en Drive' : 'Guardar en Drive'}</button>` : ''}${inArtifact ? '' : '<button type="button" class="btn" data-act="print">Imprimir</button>'}${f && d.etapa === 'produccion' && !vals('notas').some(n => n.facturaNumero === d.numero) ? `<button type="button" class="btn pri" data-act="editFac" data-id="${id}">Editar factura en proceso</button>` : ''}${f ? `<button type="button" class="btn" data-act="orden" data-id="${id}">Orden de producción (sin precios)</button>` : ''}${f && can('notas') ? `<button type="button" class="btn" data-act="newNc" data-id="${id}">Nota de crédito</button>` : ''}${kind === 'cotizacion' && d.estado !== 'facturada' ? `<button type="button" class="btn pri" data-act="cotFacturar" data-id="${id}">Aprobada: convertir en factura</button>` : ''}</div>${docHTML(kind, d)}`, { wide: true, noFooter: true, noFocus: true });
+  openModal(`${TIT[kind]} ${d.numero}`, `<div class="dbar noprint"><button type="button" class="btn" data-act="pdf" data-kind="${kind}" data-id="${id}">Descargar PDF</button><button type="button" class="btn pri" data-act="sharePdf" data-kind="${kind}" data-id="${id}">Compartir PDF</button>${kind === 'cotizacion' || kind === 'factura' ? `<button type="button" class="btn" data-act="firmar" data-kind="${kind}" data-id="${id}">${findDoc(kind, id) && findDoc(kind, id).firma ? 'Firma ✓ Ver o cambiar' : 'Firma del cliente'}</button>` : ''}${kind === 'factura' && can('recurrentes') ? `<button type="button" class="btn" data-act="recNueva" data-id="${id}">Repetir esta factura…</button>` : ''}${kind === 'cotizacion' ? `<button type="button" class="btn" data-act="cotOrden" data-id="${id}">Orden de trabajo</button><button type="button" class="btn" data-act="cotProc" data-id="${id}">Orden de proceso</button>` : ''}${inArtifact ? `<button type="button" class="btn" data-act="mailDoc" data-kind="${kind}" data-id="${id}">Enviar por correo</button>` : ''}${canDriveUp ? `<button type="button" class="btn" data-act="driveDoc" data-kind="${kind}" data-id="${id}">${d.drive ? 'Volver a guardar en Drive' : 'Guardar en Drive'}</button>` : ''}${inArtifact ? '' : '<button type="button" class="btn" data-act="print">Imprimir</button>'}${f && d.etapa === 'produccion' && !vals('notas').some(n => n.facturaNumero === d.numero) ? `<button type="button" class="btn pri" data-act="editFac" data-id="${id}">Editar factura en proceso</button>` : ''}${f ? `<button type="button" class="btn" data-act="orden" data-id="${id}">Orden de producción (sin precios)</button>` : ''}${f && can('notas') ? `<button type="button" class="btn" data-act="newNc" data-id="${id}">Nota de crédito</button>` : ''}${kind === 'cotizacion' && d.estado !== 'facturada' ? `<button type="button" class="btn pri" data-act="cotFacturar" data-id="${id}">Aprobada: convertir en factura</button>` : ''}</div>${docHTML(kind, d)}`, { wide: true, noFooter: true, noFocus: true });
 }
 async function saveFile(name, data) {
   if (dl) { try { await dl.save({ filename: name, data }); return; } catch (e) { if (e && e.code === 'declined') return; if (e && e.code !== 'unavailable' && e.code !== 'not_granted') { toast('No se pudo guardar el archivo', 'bad'); return; } } }
@@ -821,6 +821,7 @@ function makePDF(kind, d, titulo) {
   if (d.notas) doc.splitTextToSize('Notas: ' + d.notas, W - 2 * M).forEach(t => { if (y > 280) { doc.addPage(); y = 20; } doc.text(t, M, y); y += 4.2; });
   const pieT = titulo === 'Orden de proceso' ? c.empresa + ' · Gracias por su preferencia' : c.pie;
   if (pieT) { y += 3; if (y > 285) { doc.addPage(); y = 20; } doc.setTextColor(90); doc.text(String(pieT), M, y); y += 2; }
+  if (kind !== 'nota') y = firmaPDF(doc, y, d, kind, titulo);
   if (kind !== 'nota') piePDF(doc, y, conPago(kind));
   return doc;
 }
@@ -2393,7 +2394,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) noti
 setInterval(() => notifTick(false), 5 * 60 * 1000);
 Object.assign(A, { notif: () => notifModal(), notifProbar: async () => { if (!notifOK()) return; if (Notification.permission !== 'granted') { const r = await Notification.requestPermission(); if (r !== 'granted') return toast('Sin permiso del navegador para notificar', 'bad'); } const ok = await notifShow('Prixma Art', 'Así se verán tus avisos de pendientes.', { v: 'inicio', tab: '' }, 'prueba'); toast(ok ? 'Notificación enviada' : 'No se pudo mostrar la notificación', ok ? '' : 'bad'); } });
 /* ---- Versión del programa y actualización en línea ---- */
-const APP_VER = '2026.12.28';
+const APP_VER = '2026.12.28.2';
 const updOK = () => !inArtifact && (location.protocol === 'https:' || location.hostname === 'localhost') && !!window.fetch;
 let UPD = { nueva: '', ult: 0 };
 function updBar() {
@@ -2421,6 +2422,42 @@ async function updApply() {
 }
 if (updOK()) { setTimeout(() => updCheck(false), 4000); setInterval(() => updCheck(false), 30 * 60 * 1000); document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - UPD.ult > 5 * 60 * 1000) updCheck(false); }); }
 Object.assign(A, { appUpdate: () => updApply(), updLater: () => { const b = document.getElementById('updbar'); if (b) b.remove(); }, updBuscar: () => updCheck(true) });
+/* ---- Firma del cliente ---- */
+const firmaLbl = (kind, titulo) => kind === 'cotizacion' && titulo !== 'Orden de proceso' ? 'Aceptado por (firma del cliente)' : 'Recibido conforme (firma del cliente)';
+function firmaHTML(d, kind, titulo) {
+  const f = d.firma;
+  return `<div class="firma" style="margin-top:26px;max-width:340px;page-break-inside:avoid">${f && f.img ? `<img src="${f.img}" alt="Firma" style="display:block;height:70px;max-width:100%;object-fit:contain">` : '<div style="height:56px"></div>'}<div style="border-top:1px solid #333;padding-top:3px;font-size:12px">${esc(firmaLbl(kind, titulo))}</div>${f ? `<div style="font-size:11px;color:#555">${esc(f.nombre || '')}${f.cedula ? ' · Céd. ' + esc(f.cedula) : ''} · ${fmtDate(f.fecha)}</div>` : '<div style="font-size:11px;color:#555">Nombre y cédula: ____________________________</div>'}</div>`;
+}
+function firmaPDF(doc, y, d, kind, titulo) {
+  const W = 210, M = 14, f = d.firma;
+  if (y > 240) { doc.addPage(); y = 20; }
+  y += 4;
+  if (f && f.img) { try { doc.addImage(f.img, 'PNG', M, y, 60, 20); } catch (e) { } }
+  y += 22; doc.setDrawColor(60); doc.setLineWidth(0.3); doc.line(M, y, M + 80, y); y += 4;
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(40); doc.text(firmaLbl(kind, titulo), M, y); y += 4;
+  doc.setFontSize(8); doc.setTextColor(90);
+  doc.text(f ? `${f.nombre || ''}${f.cedula ? ' · Céd. ' + f.cedula : ''} · ${fmtDate(f.fecha)}` : 'Nombre y cédula: ____________________________', M, y);
+  doc.setFontSize(9); return y + 4;
+}
+function firmarModal(kind, id) {
+  const d = findDoc(kind, id); if (!d) return; const col = kind === 'factura' ? 'facturas' : 'cotizaciones';
+  openModal(`Firma del cliente · ${d.numero}`, `<p class="muted small" style="margin:0">Pide al cliente que firme con el dedo (o el mouse) dentro del recuadro.</p><canvas id="firmaCv" width="640" height="220" style="width:100%;max-width:640px;height:auto;aspect-ratio:640/220;border:1px dashed #888;border-radius:8px;background:#fff;touch-action:none;display:block"></canvas><div class="bar"><button type="button" class="btn sm" data-act="firmaClear">Borrar y firmar de nuevo</button></div><div class="grid">${F('Nombre de quien firma', 'nombre', (d.firma && d.firma.nombre) || d.cli.nombre || '', { cls: 'wide' })}${F('Cédula (opcional)', 'cedula', (d.firma && d.firma.cedula) || d.cli.cedula || '')}</div>${d.firma ? F('Quitar la firma guardada', 'quitar', false, { type: 'check', cls: 'wide' }) : ''}`, {
+    saveText: 'Guardar firma', onOpen: () => {
+      const cv = $('#firmaCv'), x = cv.getContext('2d'); x.lineWidth = 3; x.lineCap = 'round'; x.lineJoin = 'round'; x.strokeStyle = '#111'; window.__firmaDrew = false; let on = false;
+      const pos = e => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * cv.width / r.width, (e.clientY - r.top) * cv.height / r.height]; };
+      cv.addEventListener('pointerdown', e => { e.preventDefault(); on = true; cv.setPointerCapture(e.pointerId); const [a, b] = pos(e); x.beginPath(); x.moveTo(a, b); x.lineTo(a + .1, b + .1); x.stroke(); window.__firmaDrew = true; });
+      cv.addEventListener('pointermove', e => { if (!on) return; e.preventDefault(); const [a, b] = pos(e); x.lineTo(a, b); x.stroke(); });
+      const end = () => { on = false; }; cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
+    }, onSave: async f => {
+      const o = cl(findDoc(kind, id));
+      if (f.quitar) { delete o.firma; await Store.put(col, id, o); toast('Firma quitada'); return; }
+      if (!window.__firmaDrew) throw new Error('Falta la firma: dibújala en el recuadro.');
+      o.firma = { img: $('#firmaCv').toDataURL('image/png'), nombre: (f.nombre || '').trim(), cedula: (f.cedula || '').trim(), fecha: today(), ts: Date.now(), por: S.user.usuario };
+      await Store.put(col, id, o); toast('Firma guardada');
+    }
+  });
+}
+Object.assign(A, { firmar: t => { if (S.modal) closeModal(); firmarModal(t.dataset.kind, t.dataset.id); }, firmaClear: () => { const cv = $('#firmaCv'); if (cv) { cv.getContext('2d').clearRect(0, 0, cv.width, cv.height); window.__firmaDrew = false; } } });
 document.addEventListener('click', async e => {
   const t = e.target.closest('[data-act]'); if (!t) return; const fn = A[t.dataset.act]; if (!fn) return;
   { const G = { cotEstadoSet: 'cotizaciones', cotRenovar: 'cotizaciones', cotEliminar: 'cotizaciones', cotFacturar: 'cotizaciones', markPaid: 'facturas', abono: 'facturas', setEtapa: 'facturas', delFac: 'facturas', delNc: 'notas' }; if (G[t.dataset.act] && t.dataset.id && busyDoc(G[t.dataset.act], t.dataset.id)) return; }
