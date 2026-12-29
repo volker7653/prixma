@@ -1,0 +1,12 @@
+PRIXMA ART - CLIENTE
+====================
+Programa pequeño para las computadoras de caja/oficina. Abre Prixma Art en su propia ventana conectado al servidor.
+
+1) Ejecute el cliente. La primera vez pide la dirección del servidor, por ejemplo  192.168.1.10:8080
+2) Se guarda y las siguientes veces abre directo.
+   --instalar   crea el acceso directo en el escritorio / menú
+   --cambiar    cambia de servidor
+   --servidor 192.168.1.10:8080   configura sin preguntar
+
+Requiere Microsoft Edge o Google Chrome (Windows) / Chrome, Chromium o Edge (Linux); si no hay, abre el navegador predeterminado.
+También puede usar la app sin instalar nada: abra http://IP-DEL-SERVIDOR:8080 en cualquier navegador o celular de la red.

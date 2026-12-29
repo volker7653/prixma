@@ -1,0 +1,4 @@
+servidor/app.html
+servidor/*.build.ts
+servidor/dist/
+servidor/node_modules/

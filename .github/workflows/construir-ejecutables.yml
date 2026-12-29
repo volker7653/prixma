@@ -1,0 +1,57 @@
+name: Construir servidor y cliente
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  construir:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - name: Compilar
+        run: servidor/construir.sh
+      - name: Empaquetar
+        run: |
+          cd servidor
+          mkdir -p paquetes
+          for T in windows-x64 linux-x64 linux-arm64; do
+            X=; [ "$T" = windows-x64 ] && X=.exe
+            for R in servidor cliente; do
+              D=Prixma-$R-$T; mkdir -p $D
+              cp dist/prixma-$R-$T$X $D/; cp LEEME-${R^^}.txt $D/
+              zip -qr paquetes/$D.zip $D
+            done
+          done
+          ls -la paquetes
+      - uses: actions/upload-artifact@v4
+        with:
+          name: paquetes
+          path: servidor/paquetes/*.zip
+      - name: Publicar en Releases
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: servidor/paquetes/*.zip
+  probar-windows:
+    needs: construir
+    runs-on: windows-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: paquetes }
+      - name: Probar servidor y cliente en Windows
+        shell: pwsh
+        run: |
+          Expand-Archive Prixma-servidor-windows-x64.zip -DestinationPath s
+          Expand-Archive Prixma-cliente-windows-x64.zip -DestinationPath c
+          $exe = "s/Prixma-servidor-windows-x64/prixma-servidor-windows-x64.exe"
+          & $exe --version
+          $p = Start-Process $exe -ArgumentList '--puerto','8099','--datos','datos','--clave','claveprueba1' -PassThru
+          Start-Sleep 5
+          (Invoke-WebRequest http://localhost:8099/salud -UseBasicParsing).Content
+          $r = Invoke-WebRequest http://localhost:8099/ -UseBasicParsing; "app: $($r.StatusCode) $($r.Content.Length) bytes"
+          try { Invoke-WebRequest http://localhost:8099/rest/v1/docs -UseBasicParsing } catch { "sin token: $($_.Exception.Response.StatusCode.value__)" }
+          & "c/Prixma-cliente-windows-x64/prixma-cliente-windows-x64.exe" --version
+          Stop-Process $p -Force

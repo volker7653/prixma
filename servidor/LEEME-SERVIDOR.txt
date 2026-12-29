@@ -1,0 +1,27 @@
+PRIXMA ART - SERVIDOR
+=====================
+Un solo archivo. Guarda todo en la carpeta "datos" junto al programa (base SQLite + respaldos diarios automáticos).
+
+INSTALAR
+  Windows: abra CMD como Administrador en esta carpeta y ejecute:
+      prixma-servidor-windows-x64.exe --clave SuClaveSegura1 --instalar-servicio
+  Linux:   sudo ./prixma-servidor-linux-x64 --clave SuClaveSegura1 --instalar-servicio
+  (Sin --instalar-servicio queda corriendo solo mientras la ventana esté abierta.)
+
+USO
+  Los clientes entran a  http://IP-DEL-SERVIDOR:8080   (o con el programa "Cliente").
+  Abra el puerto 8080 en el firewall del servidor.
+  La clave de la base de datos se pide una vez por equipo. Usuarios y roles se manejan dentro de la app.
+  Si no usa --clave, se genera una y se guarda en datos/CLAVE-INICIAL.txt (bórrela luego).
+
+OPCIONES
+  --puerto N        puerto (por defecto 8080)
+  --datos CARPETA   dónde guardar los datos
+  --clave NUEVA     cambia la clave de la base de datos (mínimo 8 caracteres)
+  --cert A --key B  activa https con su certificado
+  --version / --ayuda
+
+RESPALDO: copie la carpeta "datos" (o datos/respaldos/*.db). Se conservan los últimos 14 días.
+
+LIMITES: Google Drive/Gmail, instalar la app en el celular y las notificaciones requieren https con un dominio
+(sin eso la app funciona igual por IP en el navegador).
