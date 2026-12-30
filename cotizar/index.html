@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Cotización en línea · Prixma Art</title>
+<meta name="theme-color" content="#000000">
+<link rel="icon" href="../pg/icon-192.png">
+<style>
+:root{--bg:#000;--surface:#0f0f13;--line:#26262e;--fg:#f2f2f5;--muted:#9a9aa6;--accent:#e0457b;--accent2:#2fb7d6;--good:#35b27a;--bad:#ef5b5b;color-scheme:dark}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--fg);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:max(16px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(24px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
+.wrap{max-width:760px;margin:0 auto;display:flex;flex-direction:column;gap:16px}
+header{display:flex;align-items:center;gap:14px;padding:6px 0}
+header img{width:64px;height:64px;border-radius:14px;flex:none}
+h1{font-size:1.5rem;margin:0;line-height:1.15}
+.sub{color:var(--muted);margin:2px 0 0;font-size:.95rem}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:14px;min-width:0}
+h2{font-size:1.05rem;margin:0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:12px}
+label.f{display:flex;flex-direction:column;gap:5px;min-width:0;font-size:.85rem;color:var(--muted)}
+label.f.wide{grid-column:1/-1}
+input,textarea,select{width:100%;min-width:0;background:#08080b;color:var(--fg);border:1px solid var(--line);border-radius:10px;padding:11px 12px;font:inherit;font-size:1rem}
+input:focus,textarea:focus{outline:2px solid var(--accent2);outline-offset:1px}
+textarea{resize:vertical;min-height:72px}
+.lines{display:flex;flex-direction:column;gap:10px}
+.line{display:grid;grid-template-columns:1fr 92px 40px;gap:8px;align-items:end}
+.line label.f{gap:4px}
+button{font:inherit;cursor:pointer;border-radius:10px;border:1px solid var(--line);background:#16161c;color:var(--fg);padding:10px 14px;min-height:44px}
+button.pri{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+button.x{padding:0;width:40px;min-height:44px;color:var(--muted)}
+button:disabled{opacity:.55;cursor:default}
+.files{display:flex;flex-direction:column;gap:6px}
+.file{display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-size:.9rem;min-width:0}
+.file span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.file small{color:var(--muted);flex:none}
+.file img{width:38px;height:38px;object-fit:cover;border-radius:6px;flex:none}
+.drop{border:1.5px dashed var(--line);border-radius:12px;padding:16px;text-align:center;color:var(--muted);font-size:.92rem}
+.err{color:var(--bad);margin:0;font-size:.95rem}
+.hint{color:var(--muted);font-size:.85rem;margin:0}
+.ok{text-align:center;padding:26px 16px;gap:10px;align-items:center}
+.ok .tick{width:56px;height:56px;border-radius:50%;background:rgba(53,178,122,.15);color:var(--good);display:grid;place-items:center;font-size:30px}
+.ok b.ref{letter-spacing:.12em}
+.hp{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
+.bar{height:8px;background:var(--line);border-radius:99px;overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:var(--accent2);transition:width .2s}
+[hidden]{display:none!important}
+@media (max-width:420px){.line{grid-template-columns:1fr 78px 40px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header><img src="../pg/icon-192.png" alt="Prixma Art"><div><h1>Cotización en línea</h1><p class="sub">Prixma Art · Cuéntenos qué necesita y le enviaremos su cotización.</p></div></header>
+
+<form id="frm" class="card" autocomplete="on" novalidate>
+  <h2>Sus datos</h2>
+  <div class="grid">
+    <label class="f wide">Nombre completo o empresa *<input id="nombre" name="name" autocomplete="name" maxlength="120" required></label>
+    <label class="f">Teléfono o WhatsApp *<input id="telefono" name="tel" type="tel" inputmode="tel" autocomplete="tel" maxlength="30" placeholder="6123-4567" required></label>
+    <label class="f">Correo electrónico<input id="email" name="email" type="email" autocomplete="email" maxlength="120" placeholder="nombre@correo.com"></label>
+    <label class="f">RUC (si tiene)<input id="ruc" name="ruc" maxlength="30" autocomplete="off"></label>
+    <label class="f">DV<input id="dv" name="dv" maxlength="4" autocomplete="off" inputmode="numeric"></label>
+    <label class="f">Fecha<input id="fecha" name="fecha" type="date" required></label>
+    <label class="f">Fecha en que lo necesita (opcional)<input id="necesita" name="necesita" type="date"></label>
+  </div>
+
+  <h2>Qué necesita cotizar</h2>
+  <div class="lines" id="lines"></div>
+  <div><button type="button" id="addLine">+ Agregar otra línea</button></div>
+  <label class="f wide">Comentarios (medidas, colores, material, lugar de entrega…)<textarea id="obs" maxlength="2000"></textarea></label>
+
+  <h2>Fotos y archivos</h2>
+  <div class="drop">Puede adjuntar fotos, PDF, diseños y otros archivos que ayuden a cotizar.<br><span id="limits"></span></div>
+  <input id="fileIn" type="file" multiple accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.zip,.ai,.psd,.eps,.svg,.cdr,.dwg,.dxf">
+  <div class="files" id="files"></div>
+
+  <label class="hp" aria-hidden="true">No llenar este campo<input id="web" name="website" tabindex="-1" autocomplete="off"></label>
+  <p class="err" id="err" hidden></p>
+  <div class="bar" id="bar" hidden><i id="barI"></i></div>
+  <button type="submit" class="pri" id="send">Enviar solicitud de cotización</button>
+  <p class="hint">Solo usaremos sus datos para preparar y enviarle su cotización.</p>
+</form>
+
+<section id="done" class="card ok" hidden>
+  <div class="tick">✓</div>
+  <h2>¡Solicitud enviada!</h2>
+  <p style="margin:0">Su cotización será procesada pronto. Un vendedor se contactará con usted.</p>
+  <p class="hint" style="margin:0">Número de referencia: <b class="ref" id="ref"></b></p>
+  <button type="button" id="again">Enviar otra solicitud</button>
+</section>
+</div>
+
+<script>
+const SB={url:'https://iygclgzbjlnvnmitzocq.supabase.co',key:'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Iml5Z2NsZ3piamxudm5taXR6b2NxIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc3NTM5NzgsImV4cCI6MjExMzMyOTk3OH0.jBgCw8UdRe-_CFAe9PsZtHpn4KPDfGd1Ez7MmefT89Q'};
+const API=()=>window.__SB_API||SB.url;
+const MAXF=8,MAXMB=10,MAXLINES=30,TOTALMB=40;
+const $=s=>document.querySelector(s);
+const t0=Date.now();let files=[];
+const today=()=>new Date(Date.now()-5*3600e3).toISOString().slice(0,10);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const kb=n=>n>=1048576?(n/1048576).toFixed(1)+' MB':Math.max(1,Math.round(n/1024))+' KB';
+$('#fecha').value=today();$('#fecha').min='2020-01-01';
+$('#limits').textContent=`Hasta ${MAXF} archivos de ${MAXMB} MB cada uno.`;
+function addLine(d='',c=1){
+  const n=document.querySelectorAll('.line').length; if(n>=MAXLINES)return;
+  const el=document.createElement('div');el.className='line';
+  el.innerHTML=`<label class="f">Descripción<input class="ld" maxlength="400" placeholder="Ej. Rótulo en acrílico 60x40 cm" value="${esc(d)}"></label><label class="f">Cantidad<input class="lc" type="number" inputmode="decimal" min="1" step="1" value="${c}"></label><button type="button" class="x" aria-label="Quitar línea">✕</button>`;
+  el.querySelector('.x').onclick=()=>{ if(document.querySelectorAll('.line').length>1) el.remove(); else{el.querySelector('.ld').value='';el.querySelector('.lc').value=1;} };
+  $('#lines').appendChild(el);
+}
+addLine();$('#addLine').onclick=()=>{addLine();const l=document.querySelectorAll('.ld');l[l.length-1].focus()};
+function renderFiles(){
+  const box=$('#files');box.innerHTML='';
+  files.forEach((f,i)=>{const r=document.createElement('div');r.className='file';
+    if(/^image\//.test(f.type)){const im=document.createElement('img');im.alt='';im.src=URL.createObjectURL(f);r.appendChild(im)}
+    r.insertAdjacentHTML('beforeend',`<span>${esc(f.name)}</span><small>${kb(f.size)}</small>`);
+    const b=document.createElement('button');b.type='button';b.className='x';b.textContent='✕';b.setAttribute('aria-label','Quitar archivo');b.onclick=()=>{files.splice(i,1);renderFiles()};r.appendChild(b);box.appendChild(r)});
+}
+$('#fileIn').onchange=e=>{
+  const err=[];for(const f of e.target.files){
+    if(files.length>=MAXF){err.push(`Solo se pueden adjuntar ${MAXF} archivos.`);break}
+    if(f.size>MAXMB*1048576){err.push(`"${f.name}" pesa más de ${MAXMB} MB.`);continue}
+    if(!f.size){continue}
+    if(files.reduce((a,x)=>a+x.size,0)+f.size>TOTALMB*1048576){err.push('Los archivos juntos pesan demasiado.');break}
+    files.push(f)}
+  e.target.value='';renderFiles();showErr(err.join(' '));
+};
+function showErr(m){const e=$('#err');e.textContent=m||'';e.hidden=!m}
+const safe=n=>String(n).normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^A-Za-z0-9._-]+/g,'_').replace(/^_+|_+$/g,'').slice(-80)||'archivo';
+const uuid=()=>crypto.randomUUID?crypto.randomUUID():'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,c=>{const r=Math.random()*16|0;return (c=='x'?r:(r&3|8)).toString(16)});
+async function up(path,f,onProg){
+  const r=await fetch(`${API()}/storage/v1/object/solicitudes/${path}`,{method:'POST',headers:{apikey:SB.key,Authorization:'Bearer '+SB.key,'Content-Type':f.type||'application/octet-stream','x-upsert':'false'},body:f});
+  if(!r.ok){const t=await r.text().catch(()=>'');throw new Error(r.status===404||/Bucket not found/i.test(t)?'servicio':'No se pudo subir "'+f.name+'". '+(r.status===413||/size/i.test(t)?'El archivo es demasiado grande.':/mime|type/i.test(t)?'Ese tipo de archivo no está permitido.':'Inténtelo de nuevo.'))}
+}
+$('#frm').onsubmit=async e=>{
+  e.preventDefault();showErr('');
+  const nombre=$('#nombre').value.trim(),tel=$('#telefono').value.trim(),email=$('#email').value.trim();
+  const lineas=[...document.querySelectorAll('.line')].map(l=>({desc:l.querySelector('.ld').value.trim(),cant:Math.max(1,Number(l.querySelector('.lc').value)||1)})).filter(l=>l.desc);
+  if(!nombre)return showErr('Escriba su nombre o el de su empresa.');
+  if(tel.replace(/\D/g,'').length<7)return showErr('Escriba un teléfono válido para poder contactarlo.');
+  if(email&&!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))return showErr('Revise el correo electrónico.');
+  if(!lineas.length)return showErr('Escriba al menos una línea con lo que necesita cotizar.');
+  if(!$('#fecha').value)return showErr('Elija la fecha.');
+  if($('#web').value)return done('SPAM0000');
+  if(Date.now()-t0<2500)return showErr('Un momento, intente enviar de nuevo.');
+  try{const last=+localStorage.getItem('prixma_sol_t')||0;if(Date.now()-last<20000)return showErr('Espere unos segundos antes de enviar otra solicitud.')}catch(x){}
+  const btn=$('#send');btn.disabled=true;btn.textContent='Enviando…';$('#bar').hidden=!files.length;
+  const id=uuid(),archivos=[];
+  try{
+    for(let i=0;i<files.length;i++){const f=files[i],path=`${id}/${i+1}-${safe(f.name)}`;$('#barI').style.width=Math.round(i/files.length*100)+'%';await up(path,f);archivos.push({nombre:f.name,path,tipo:f.type||'',tam:f.size})}
+    $('#barI').style.width='100%';
+    const datos={nombre,telefono:tel,email,ruc:$('#ruc').value.trim(),dv:$('#dv').value.trim(),fecha:$('#fecha').value,necesita:$('#necesita').value||'',lineas,obs:$('#obs').value.trim(),archivos,origen:'web'};
+    const r=await fetch(API()+'/rest/v1/solicitudes',{method:'POST',headers:{apikey:SB.key,Authorization:'Bearer '+SB.key,'Content-Type':'application/json',Prefer:'return=minimal'},body:JSON.stringify({id,datos,estado:'nueva'})});
+    if(!r.ok)throw new Error(r.status===404?'servicio':'No se pudo enviar la solicitud. Inténtelo de nuevo en un momento.');
+    try{localStorage.setItem('prixma_sol_t',String(Date.now()))}catch(x){}
+    done(id.slice(0,8).toUpperCase());
+  }catch(er){showErr(er.message==='servicio'?'El servicio de cotización en línea aún no está disponible. Inténtelo más tarde.':er.message||'No se pudo enviar. Revise su conexión e inténtelo de nuevo.')}
+  btn.disabled=false;btn.textContent='Enviar solicitud de cotización';$('#bar').hidden=true;
+};
+function done(ref){$('#ref').textContent=ref;$('#frm').hidden=true;$('#done').hidden=false;window.scrollTo(0,0)}
+$('#again').onclick=()=>{files=[];renderFiles();$('#lines').innerHTML='';addLine();['obs','necesita'].forEach(k=>$('#'+k).value='');$('#frm').hidden=false;$('#done').hidden=true;$('#fecha').value=today()};
+</script>
+</body>
+</html>
