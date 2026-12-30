@@ -686,7 +686,7 @@ function docHTML(kind, d, titulo) {
   ${d.descripcion ? `<div class="box" style="white-space:pre-wrap"><b>Descripción del trabajo</b><br>${esc(d.descripcion)}</div>` : ''}
   <table><thead><tr><th class="n">Cant.</th><th>Descripción</th><th class="n">P. unit.${dg ? ' (con ITBMS)' : ''}</th>${fin ? '' : '<th class="n">ITBMS</th>'}<th class="n">Importe${dg ? ' (con ITBMS)' : ''}</th></tr></thead><tbody>${rows}</tbody></table>
   <div class="tt">${fin ? '' : `<div>Subtotal<span>${sign < 0 ? '-' : ''}${money(d.subtotal + (d.descuento || 0))}</span></div>${d.descuento > 0 ? `<div>Descuento ${d.descPct}%<span>${sign < 0 ? '' : '-'}${money(d.descuento)}</span></div>` : ''}<div>ITBMS<span>${sign < 0 ? '-' : ''}${money(d.itbms)}</span></div>`}<div class="g">Total<span>${sign < 0 ? '-' : ''}${money(d.total)}</span></div>${modo === 'global' ? `<div class="muted small">Incluye ITBMS<span>${sign < 0 ? '-' : ''}${money(d.itbms)}</span></div>` : ''}<div class="g" style="display:none">Total<span>${sign < 0 ? '-' : ''}${money(d.total)}</span></div>${d.devolver > 0 ? `<div>Devolución de dinero al cliente<span>${money(d.devolver)}</span></div>` : ''}${(d.abonos || []).length ? `<div>Abonado<span>${money(abonado(d))}</span></div><div class="g">Saldo pendiente<span>${money(saldoF(d))}</span></div>` : ''}</div>${(d.abonos || []).length ? `<div class="foot"><b>Abonos:</b> ${d.abonos.map(a => fmtDate(a.fecha) + ' ' + money(a.monto)).join(' · ')}</div>` : ''}
-  ${d.notas ? `<div class="foot"><b>Notas:</b> ${esc(d.notas)}</div>` : ''}<div class="foot">${esc(titulo === 'Orden de proceso' ? c.empresa + ' · Gracias por su preferencia' : c.pie)}</div>${dg ? `<div class="noprint muted small" style="margin-top:10px">Solo para ti (no sale en el PDF ni al imprimir): precio final con ITBMS incluido. Contabilidad registra subtotal ${money(d.subtotal)} + ITBMS ${money(d.itbms)}.</div>` : ''}${kind === 'nota' ? '' : firmaHTML(d, kind, titulo) + pieHTML(conPago(kind))}</div>`;
+  ${d.notas ? `<div class="foot"><b>Notas:</b> ${esc(d.notas)}</div>` : ''}<div class="foot">${esc(titulo === 'Orden de proceso' ? c.empresa + ' · Gracias por su preferencia' : c.pie)}</div>${dg ? `<div class="noprint muted small" style="margin-top:10px">Solo para ti (no sale en el PDF ni al imprimir): precio final con ITBMS incluido. Contabilidad registra subtotal ${money(d.subtotal)} + ITBMS ${money(d.itbms)}.</div>` : ''}${kind === 'nota' ? '' : firmaHTML(d, kind, titulo) + (titulo === 'Orden de proceso' ? '' : pieHTML(conPago(kind)))}</div>`;
 }
 function orderHTML(d) {
   const ref = d.validez ? 'Cotización' : 'Factura'; const c = cfg(), cli = d.cli || {};
@@ -695,7 +695,7 @@ function orderHTML(d) {
   <div class="box"><b>${esc(cli.nombre || 'Consumidor final')}</b>${d.atencion ? `<div>Atención: ${esc(d.atencion)}</div>` : ''}</div>
   ${d.descripcion ? `<div class="box" style="white-space:pre-wrap"><b>Descripción del trabajo</b><br>${esc(d.descripcion)}</div>` : ''}
   <table><thead><tr><th class="n">Cant.</th><th>Descripción</th></tr></thead><tbody>${d.lineas.map(l => `<tr><td class="n">${l.cant}</td><td>${esc(l.desc)}</td></tr>`).join('')}</tbody></table>
-  ${d.fase ? `<div class="box"><b>Estado: ${esc(faseTxt(d.fase))}</b>${(d.seguimiento || []).filter(e => e.texto).map(e => `<div class="small">${fmtDate(e.fecha)} · ${esc(e.usuario)}: ${esc(e.texto)}</div>`).join('')}</div>` : ''}${d.notas ? `<div class="foot"><b>Notas:</b> ${esc(d.notas)}</div>` : ''}<div class="foot">${esc(cfg().empresa)}</div>${pieHTML(true)}</div>`;
+  ${d.fase ? `<div class="box"><b>Estado: ${esc(faseTxt(d.fase))}</b>${(d.seguimiento || []).filter(e => e.texto).map(e => `<div class="small">${fmtDate(e.fecha)} · ${esc(e.usuario)}: ${esc(e.texto)}</div>`).join('')}</div>` : ''}${d.notas ? `<div class="foot"><b>Notas:</b> ${esc(d.notas)}</div>` : ''}<div class="foot">${esc(cfg().empresa)}</div></div>`;
 }
 function makeOrderPDF(d) {
   const ref = d.validez ? 'Cotización' : 'Factura';
@@ -711,7 +711,7 @@ function makeOrderPDF(d) {
   doc.setFillColor(238, 240, 246); doc.rect(M, y, W - 2 * M, 7, 'F'); doc.setFont('helvetica', 'bold'); doc.text('CANT.', M + 2, y + 4.8); doc.text('DESCRIPCIÓN', M + 24, y + 4.8); y += 11; doc.setFont('helvetica', 'normal'); doc.setFontSize(10);
   d.lineas.forEach(l => { const ls = doc.splitTextToSize(String(l.desc || ''), W - 2 * M - 26); if (y + ls.length * 4.8 > 280) { doc.addPage(); y = 20; } doc.text(String(l.cant), M + 2, y); ls.forEach((x, i) => doc.text(x, M + 24, y + i * 4.8)); y += ls.length * 4.8 + 2.5; doc.setDrawColor(220); doc.line(M, y - 2, W - M, y - 2); });
   doc.setFontSize(9); y += 3; if (d.fase) para('Estado: ' + faseTxt(d.fase) + (d.seguimiento || []).filter(e => e.texto).map(e => '\n' + fmtDate(e.fecha) + ' · ' + e.usuario + ': ' + e.texto).join(''), 'Seguimiento'); if (d.notas) para(d.notas, 'Notas');
-  doc.setTextColor(120); doc.text(String(cfg().empresa || 'Prixma Art'), M, y); doc.setTextColor(0); piePDF(doc, y + 2, true);
+  doc.setTextColor(120); doc.text(String(cfg().empresa || 'Prixma Art'), M, y); doc.setTextColor(0);
   return doc;
 }
 function procModal(id) {
@@ -822,7 +822,7 @@ function makePDF(kind, d, titulo) {
   const pieT = titulo === 'Orden de proceso' ? c.empresa + ' · Gracias por su preferencia' : c.pie;
   if (pieT) { y += 3; if (y > 285) { doc.addPage(); y = 20; } doc.setTextColor(90); doc.text(String(pieT), M, y); y += 2; }
   if (kind !== 'nota') y = firmaPDF(doc, y, d, kind, titulo);
-  if (kind !== 'nota') piePDF(doc, y, conPago(kind));
+  if (kind !== 'nota' && titulo !== 'Orden de proceso') piePDF(doc, y, conPago(kind));
   return doc;
 }
 
@@ -2441,7 +2441,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) noti
 setInterval(() => notifTick(false), 5 * 60 * 1000);
 Object.assign(A, { notif: () => notifModal(), notifProbar: async () => { if (!notifOK()) return; if (Notification.permission !== 'granted') { const r = await Notification.requestPermission(); if (r !== 'granted') return toast('Sin permiso del navegador para notificar', 'bad'); } const ok = await notifShow('Prixma Art', 'Así se verán tus avisos de pendientes.', { v: 'inicio', tab: '' }, 'prueba'); toast(ok ? 'Notificación enviada' : 'No se pudo mostrar la notificación', ok ? '' : 'bad'); } });
 /* ---- Versión del programa y actualización en línea ---- */
-const APP_VER = '2026.12.29.1';
+const APP_VER = '2026.12.30.1';
 const updOK = () => !inArtifact && (location.protocol === 'https:' || location.hostname === 'localhost') && !!window.fetch;
 let UPD = { nueva: '', ult: 0 };
 function updBar() {
