@@ -159,6 +159,65 @@ td.acts .btn{margin-left:4px}
 .achart .ac{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;gap:4px}.achart .bars{flex:1;width:100%;display:flex;align-items:flex-end;justify-content:center;gap:3px}
 .achart .ab{width:38%;max-width:16px;border-radius:3px 3px 0 0}.achart span{font-size:10.5px;color:var(--muted)}
 .ab.v,.dot.v{background:var(--accent)}.ab.u,.dot.u{background:var(--good)}.ab.neg,.dot.neg{background:var(--bad)}.dot{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:4px}
+
+/* ===== Diseño v2: más aire, foco claro, menú deslizable en celular ===== */
+*{scrollbar-width:thin;scrollbar-color:#2c2c38 transparent}
+body{-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+input[type=checkbox],input[type=radio]{accent-color:var(--accent)}
+.f input[type=checkbox],.f input[type=radio],td input[type=checkbox],td input[type=radio]{width:auto;min-width:0;flex:none}
+.f input:focus,.f select:focus,.f textarea:focus,td input:focus,td select:focus,.bar input:focus,.bar select:focus,.auth input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.btn{transition:border-color .12s,background .12s,transform .06s}
+.btn:hover{background:#17171f}.btn.pri:hover{background:var(--accent)}
+.btn:active{transform:translateY(1px)}
+.top h1{font-size:24px}
+.top .sub{max-width:70ch}
+.card{padding:16px}
+.tile{transition:border-color .12s,background .12s}
+tbody tr:hover td{background:rgba(157,133,255,.05)}
+td a b{white-space:nowrap}
+td.acts{white-space:normal;min-width:230px}
+td.acts .btn{margin:2px 0 2px 4px}
+.tabs button{border-radius:8px 8px 0 0;transition:color .12s,background .12s}
+.tabs button:hover{color:var(--ink);background:rgba(255,255,255,.03)}
+.nav button{transition:background .12s}
+.nav button[aria-current="page"]{font-weight:600}
+.md header{position:sticky;top:0;background:var(--surface);z-index:2;border-radius:14px 14px 0 0}
+.md header h2,.md header h3{font-size:17px}
+.logo-hero{width:min(230px,66%);border-radius:16px}
+.hero{padding:4px 0 0;gap:12px}
+.hero h1{font-size:clamp(28px,6vw,40px)}
+.home{gap:22px}
+.hb{transition:transform .12s,box-shadow .12s,border-color .12s}.hb:hover{transform:translateY(-2px)}
+.hb span{line-height:1.35}
+body:has(#updbar){padding-bottom:72px}
+.mbar,.scrim{display:none}
+@media (max-width:860px){
+  .app{gap:8px}
+  .mbar{display:flex;align-items:center;gap:10px;position:sticky;top:0;z-index:30;background:var(--bg);padding:10px 0;border-bottom:1px solid var(--line)}
+  .mbar b{flex:1;min-width:0;font-family:var(--f-head);font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .side{position:fixed;left:0;top:0;bottom:0;width:min(300px,86vw);max-height:none;z-index:60;border-radius:0 16px 16px 0;padding:max(16px,env(safe-area-inset-top,0px)) 12px 16px;transform:translateX(-105%);transition:transform .22s ease;box-shadow:var(--shadow);overflow:auto}
+  .app.menu-open .side{transform:none}
+  .scrim{display:block;position:fixed;inset:0;background:rgba(0,0,0,.62);z-index:55;opacity:0;pointer-events:none;transition:opacity .2s}
+  .app.menu-open .scrim{opacity:1;pointer-events:auto}
+  .nav{flex-direction:column;overflow:visible;gap:2px}
+  .nav h4{display:block}
+  .nav button{white-space:normal;padding:11px 12px;font-size:15px}
+  .who{margin-top:auto}
+  .logo-side{width:92px;margin:0}
+  input,select,textarea{font-size:16px}
+  .btn{min-height:40px}.btn.sm{min-height:34px}
+  .top h1{font-size:20px}
+  .ov{padding:max(8px,env(safe-area-inset-top,0px)) 0 0;align-items:flex-start}
+  .md,.md.wide{width:100%;margin:0;border-radius:16px 16px 0 0;min-height:60vh}
+  .md header{border-radius:16px 16px 0 0}
+  .mb{padding:14px}
+  .dbar{display:grid;grid-template-columns:1fr 1fr;justify-content:stretch}
+  .dbar .btn{white-space:normal;text-align:center}
+  .tiles{grid-template-columns:1fr 1fr}
+  .hgo .btn{flex:1 1 150px}
+  td.acts{min-width:200px}
+}
+@media print{.mbar,.scrim{display:none!important}}
 </style>
 <div id="app"><p class="boot">Cargando…</p></div>
 <div id="modal-root"></div>
@@ -427,7 +486,8 @@ function render() {
   const c = cfg();
   const nav = NAV.map(([g, items]) => { const its = items.filter(([v]) => can(v)); return its.length ? `<h4>${g}</h4>` + its.map(([v, t]) => `<button type="button" data-act="go" data-v="${v}" ${S.view === v ? 'aria-current="page"' : ''}>${t}</button>`).join('') : ''; }).join('');
   if (S.view === 'inicio') { root.innerHTML = VIEWS.inicio(); S.drawn = 'app'; setTimeout(autoBackup, 1500); setTimeout(moverVencidas, 3500); return; }
-  root.innerHTML = `<div class="app"><aside class="side"><div style="display:flex;flex-direction:column;gap:8px">${logoImg('logo-side')}<div class="brand" style="padding:0 4px"><div><b>${esc(c.sistema)}</b><small>${esc(c.empresa)}</small></div></div></div>
+  const vt = (NAV.flatMap(g => g[1]).find(x => x[0] === S.view) || [0, ''])[1];
+  root.innerHTML = `<div class="app${S.menuOpen ? ' menu-open' : ''}"><div class="mbar"><button type="button" class="btn" data-act="menu" aria-label="Abrir menú">☰ Menú</button><b>${esc(vt)}</b><button type="button" class="btn sm" data-act="go" data-v="inicio">Inicio</button></div><div class="scrim" data-act="menu"></div><aside class="side"><div style="display:flex;flex-direction:column;gap:8px">${logoImg('logo-side')}<div class="brand" style="padding:0 4px"><div><b>${esc(c.sistema)}</b><small>${esc(c.empresa)}</small></div></div></div>
   <nav class="nav" aria-label="Secciones">${nav}</nav>
   <div class="who"><div><b>${esc(S.user.nombre)}</b>${ROLES[S.user.rol]}</div><div class="row"><button type="button" data-act="myPw">Contraseña</button>${instBtn('')}<button type="button" data-act="logout">Salir</button></div>
   <span class="net ${Store.db ? '' : 'loc'}">${Store.db ? 'En línea · compartido' : 'Local · solo este equipo'}</span>${S.noPersist ? '<span class="small" style="color:var(--p2)">No se puede guardar en este navegador.</span>' : ''}${S.slow ? '<span class="small" style="color:var(--p2)">Conexión lenta: los datos pueden estar desactualizados.</span>' : ''}</div></aside>
@@ -2553,7 +2613,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) noti
 setInterval(() => notifTick(false), 5 * 60 * 1000);
 Object.assign(A, { notif: () => notifModal(), notifProbar: async () => { if (!notifOK()) return; if (Notification.permission !== 'granted') { const r = await Notification.requestPermission(); if (r !== 'granted') return toast('Sin permiso del navegador para notificar', 'bad'); } const ok = await notifShow('Prixma Art', 'Así se verán tus avisos de pendientes.', { v: 'inicio', tab: '' }, 'prueba'); toast(ok ? 'Notificación enviada' : 'No se pudo mostrar la notificación', ok ? '' : 'bad'); } });
 /* ---- Versión del programa y actualización en línea ---- */
-const APP_VER = '2026.12.30.3';
+const APP_VER = '2026.12.31.1';
 const updOK = () => !inArtifact && (location.protocol === 'https:' || location.hostname === 'localhost') && !!window.fetch;
 let UPD = { nueva: '', ult: 0 };
 function updBar() {
@@ -2633,6 +2693,10 @@ Object.assign(A, {
   swAbrir: t => { const u = t.dataset.u === 'releases' ? SW_RELEASES : SW_DESCARGAS; if (!abrirEnlace(u)) openModal('Enlace de descarga', `<p class="muted small" style="margin:0">Copia este enlace y ábrelo en tu navegador:</p><input readonly value="${esc(u)}" onfocus="this.select()">`, { noFooter: true }); },
   swCopiar: async () => { try { await navigator.clipboard.writeText(SW_DESCARGAS); toast('Enlace copiado'); } catch (e) { openModal('Enlace de descarga', `<input readonly value="${esc(SW_DESCARGAS)}" onfocus="this.select()">`, { noFooter: true }); } }
 });
+/* menú deslizable en celular */
+{ const _go = A.go; A.go = function () { S.menuOpen = false; return _go.apply(this, arguments); }; }
+A.menu = () => { S.menuOpen = !S.menuOpen; const a = document.querySelector('.app'); if (a) a.classList.toggle('menu-open', !!S.menuOpen); };
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && S.menuOpen) A.menu(); });
 document.addEventListener('click', async e => {
   const t = e.target.closest('[data-act]'); if (!t) return; const fn = A[t.dataset.act]; if (!fn) return;
   { const G = { cotEstadoSet: 'cotizaciones', cotRenovar: 'cotizaciones', cotEliminar: 'cotizaciones', cotFacturar: 'cotizaciones', markPaid: 'facturas', abono: 'facturas', setEtapa: 'facturas', delFac: 'facturas', delNc: 'notas' }; if (G[t.dataset.act] && t.dataset.id && busyDoc(G[t.dataset.act], t.dataset.id)) return; }
