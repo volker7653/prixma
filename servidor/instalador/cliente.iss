@@ -1,12 +1,12 @@
 ; Prixma Art - Instalador del CLIENTE para Windows (Inno Setup 6)
-#ifndef Ver
-  #define Ver "1.0"
+#ifndef VersionApp
+  #define VersionApp "1.0"
 #endif
 [Setup]
 AppId={{2B9F6A10-8C4E-4E57-A1D3-6C7B9E0F4A52}
 AppName=Prixma Art Cliente
-AppVersion={#Ver}
-AppVerName=Prixma Art Cliente {#Ver}
+AppVersion={#VersionApp}
+AppVerName=Prixma Art Cliente {#VersionApp}
 AppPublisher=Prixma Art
 AppComments=Software de ventas, inventario y contabilidad
 DefaultDirName={autopf}\Prixma Art Cliente

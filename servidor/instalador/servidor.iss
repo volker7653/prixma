@@ -1,12 +1,12 @@
 ; Prixma Art - Instalador del SERVIDOR para Windows (Inno Setup 6)
-#ifndef Ver
-  #define Ver "1.0"
+#ifndef VersionApp
+  #define VersionApp "1.0"
 #endif
 [Setup]
 AppId={{7D3C1E2A-4B6F-4F0A-9C21-5A8E1B2C3D41}
 AppName=Prixma Art Servidor
-AppVersion={#Ver}
-AppVerName=Prixma Art Servidor {#Ver}
+AppVersion={#VersionApp}
+AppVerName=Prixma Art Servidor {#VersionApp}
 AppPublisher=Prixma Art
 AppComments=Software de ventas, inventario y contabilidad
 DefaultDirName={autopf}\Prixma Art Servidor
