@@ -2,17 +2,17 @@
 <title>Prixma Art</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <meta name="claude:search" content="Sistema de gestión para un negocio pequeño en Panamá: facturas, cotizaciones, notas de crédito, clientes con cédula y RUC, inventario, compras de insumos, caja menuda y resumen contable con ITBMS. Tiene inicio de sesión con usuarios y roles, respaldo e importación de datos. Diseño sobrio con barra lateral oscura y acento violeta.">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..700&display=swap">
 <style>
 /* Layout: barra lateral oscura tipo panel + área de trabajo clara; en móvil la barra pasa arriba y se desliza. */
 :root{
-  --bg:#000000; --surface:#0f0f13; --ink:#eceef8; --muted:#9a9fb2; --line:#26262f;
-  --accent:#9d85ff; --accent-ink:#13101f; --accent-soft:#241d4a;
-  --good:#4fd1a5; --good-soft:#0f2e26; --warn:#f0b64a; --warn-soft:#33270c; --bad:#ff8a80; --bad-soft:#341716;
+  --bg:#000000; --surface:#101115; --ink:#f3f4f6; --muted:#a0a4b0; --line:#272932;
+  --accent:#ff4fa3; --accent-ink:#22000f; --accent-soft:#3a1027;
+  --good:#4fd1a5; --good-soft:#0f2e26; --warn:#f0b64a; --warn-soft:#33270c; --bad:#ff7359; --bad-soft:#38180f;
   --side:#07070a; --side-ink:#d5d9ec; --side-mute:#7f87a6; --side-on:#1b1b26;
-  --p1:#ff4f8b; --p2:#ffb02e; --p3:#34d3a0; --p4:#4aa8ff;
+  --p1:#ff4fa3; --p2:#ffc928; --p3:#34d3a0; --p4:#2fc6ea;
   --shadow:0 10px 30px rgba(0,0,0,.7);
-  --f-head:"Space Grotesk",system-ui,sans-serif; --f-body:"Inter",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --f-head:"Archivo",system-ui,sans-serif; --f-body:"Archivo",system-ui,-apple-system,"Segoe UI",sans-serif;
   color-scheme:dark;
 }
 *{box-sizing:border-box}
@@ -173,7 +173,7 @@ input[type=checkbox],input[type=radio]{accent-color:var(--accent)}
 .top .sub{max-width:70ch}
 .card{padding:16px}
 .tile{transition:border-color .12s,background .12s}
-tbody tr:hover td{background:rgba(157,133,255,.05)}
+tbody tr:hover td{background:#16171c}
 td a b{white-space:nowrap}
 td.acts{white-space:normal;min-width:230px}
 td.acts .btn{margin:2px 0 2px 4px}
@@ -223,7 +223,7 @@ body:has(#updbar){padding-bottom:72px}
 /* ===== Selector de vista: computadora / móvil ===== */
 .vsel{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden;flex:none;background:var(--panel,transparent)}
 .vsel button{background:transparent;color:var(--muted);border:0;padding:0 11px;font:inherit;font-size:12.5px;cursor:pointer;min-height:32px;transition:background .12s,color .12s}
-.vsel button.on{background:var(--accent);color:#14102b;font-weight:600}
+.vsel button.on{background:var(--accent);color:var(--accent-ink,#14102b);font-weight:600}
 .vsel button:not(.on):hover{color:var(--ink);background:rgba(255,255,255,.06)}
 .hbar .vsel{margin-right:auto}
 .vside{margin-bottom:8px}
@@ -231,6 +231,49 @@ body:has(#updbar){padding-bottom:72px}
 html.vm #app{max-width:520px;margin:0 auto}
 html.vm .md,html.vm .md.wide{max-width:520px;margin:0 auto}
 @media print{.vsel,.authvista{display:none!important}}
+/* ===== Diseño v3: tintas de imprenta (magenta, cian, amarillo) tomadas del logo ===== */
+h1,h2,h3,.tile b,.brand b,.mbar b,.tot .g,.paper .tag,.flow strong,.mods h2{font-stretch:118%;font-weight:650;letter-spacing:-.005em}
+.nav h4,th{text-transform:none;letter-spacing:0}
+.nav h4{font-size:12px;margin:14px 10px 4px}
+th{font-size:12px}
+.nav button[aria-current="page"]{background:var(--accent-soft);color:var(--ink);box-shadow:inset 3px 0 0 var(--accent)}
+.btn:hover{background:#1c1e24}
+.btn.pri,.btn.pri:hover{color:var(--accent-ink);font-weight:600}
+td.acts .btn{border-color:transparent;background:transparent;color:var(--muted)}
+td.acts .btn:hover{color:var(--ink);background:#1c1e24;border-color:var(--line)}
+td.acts .btn.bad{color:var(--bad)}
+tbody tr:hover td{background:#16171c}
+.rowlink:hover td{background:var(--accent-soft)}
+a{color:var(--p4);text-underline-offset:3px}
+.paper a{color:#14161f}
+.home{max-width:1040px;gap:24px}
+.home>.card{margin:0!important}
+.masthead{display:flex;align-items:center;gap:20px;flex-wrap:wrap}
+.masthead .logo-hero{width:168px;box-shadow:none;border-radius:12px;margin:0}
+.masthead .hgo{margin:0 0 0 auto;justify-content:flex-end}
+.masthead p{margin:0;color:var(--muted)}
+.flow{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px}
+.flow button{border:0;cursor:pointer;text-align:left;padding:18px 34px 16px 30px;background:var(--surface);display:flex;flex-direction:column;gap:2px;min-width:0;border-top:5px solid var(--c);clip-path:polygon(0 0,calc(100% - 18px) 0,100% 50%,calc(100% - 18px) 100%,0 100%,18px 50%)}
+.flow button:first-child{clip-path:polygon(0 0,calc(100% - 18px) 0,100% 50%,calc(100% - 18px) 100%,0 100%);padding-left:18px;border-radius:10px 0 0 10px}
+.flow button:hover{background:#1c1e24}
+.flow button:focus-visible{outline-offset:-4px}
+.flow span{color:var(--muted);font-size:13px}
+.flow strong{font-size:34px;line-height:1.1;font-variant-numeric:tabular-nums}
+.flow em{font-style:normal;font-size:13px;color:var(--c);font-variant-numeric:tabular-nums}
+.mods{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:22px 28px;align-items:start}
+.mods section{border-top:3px solid var(--c);padding-top:8px;display:flex;flex-direction:column;min-width:0}
+.mods h2{font-size:16px;margin-bottom:2px}
+.hb,.hb:hover{background:none;border:0;border-bottom:1px solid var(--line);border-radius:0;box-shadow:none;transform:none;padding:10px 4px;gap:1px}
+.hb:hover{background:var(--surface)}
+.hb b{font-family:var(--f-body);font-size:14.5px;font-weight:600}
+@media (max-width:860px){
+  .masthead{flex-direction:column;text-align:center;gap:12px}
+  .masthead .hgo{margin:0;justify-content:center;width:100%}
+  .flow{grid-template-columns:1fr}
+  .flow button,.flow button:first-child{clip-path:none;padding:12px 16px;border-radius:8px;border-top:0;border-left:5px solid var(--c);display:grid;grid-template-columns:1fr auto;align-items:center;column-gap:12px}
+  .flow strong{grid-column:2;grid-row:1/span 2;font-size:28px}
+  .mods{grid-template-columns:1fr}
+}
 </style>
 <div id="app"><p class="boot">Cargando…</p></div>
 <div id="modal-root"></div>
@@ -1043,12 +1086,25 @@ function avisosHTML() {
   if (!A_.length) return '';
   return `<div class="card" style="margin:12px 0"><h2 style="margin-bottom:8px">Avisos</h2><div style="display:flex;flex-direction:column;gap:6px">${A_.map(a => `<button type="button" class="btn" style="justify-content:flex-start;text-align:left" data-act="go" data-v="${a[2]}" data-tab="${a[3]}">${badge(a[0] === 'bad' ? 'Urgente' : a[0] === 'good' ? 'Listo' : 'Atención', a[0])} ${esc(a[1])}</button>`).join('')}</div></div>`;
 }
+function flujoHTML() {
+  const cots = vals('cotizaciones'), t = today();
+  const pend = cots.filter(c => c.estado === 'pendiente' && !cotVencida(c));
+  const ords = cots.filter(c => cotEtapa(c) === 'orden' && c.estado !== 'facturada');
+  const listas = ords.filter(c => c.fase === 'listo').length;
+  const cob = vals('facturas').filter(f => facSt(f) === 'porcobrar');
+  const paso = (c, v, tab, titulo, n, det) => `<button type="button" style="--c:${c}" data-act="go" data-v="${v}" data-tab="${tab}"><span>${titulo}</span><strong>${n}</strong><em>${det}</em></button>`;
+  return `<nav class="flow" aria-label="Trabajo en curso">${paso('var(--p1)', 'cotizaciones', 'vigentes', 'Cotizaciones pendientes', pend.length, money(pend.reduce((a, c) => a + (c.total || 0), 0)))}${paso('var(--p4)', 'cotizaciones', 'orden', 'Órdenes en trabajo', ords.length, listas + (listas === 1 ? ' lista para entregar' : ' listas para entregar'))}${paso('var(--p2)', 'facturas', 'porcobrar', 'Facturas por cobrar', cob.length, money(cob.reduce((a, f) => a + saldoF(f), 0)))}</nav>`;
+}
+function modsHTML() {
+  const G = [['Ventas', 'var(--p1)', ['ordenes', 'facturas', 'cotizaciones', 'solicitudes', 'notas', 'clientes']], ['Inventario', 'var(--p4)', ['inventario', 'compras', 'compemp']], ['Finanzas', 'var(--p2)', ['caja', 'contabilidad', 'analisis', 'resumen', 'ventas']], ['Sistema', 'var(--muted)', ['usuarios', 'software', 'config', 'respaldo']]];
+  return `<div class="mods">${G.map(([g, c, ids]) => { const its = ids.flatMap(id => HOME.filter(h => h[0] === id && can(h[0]))); return its.length ? `<section style="--c:${c}"><h2>${g}</h2>${its.map(h => `<button type="button" class="hb" data-act="go" data-v="${h[0]}" data-tab="${h[4] || 'vigentes'}"><b>${h[1]}</b><span>${h[2]}</span></button>`).join('')}</section>` : ''; }).join('')}</div>`;
+}
 VIEWS.inicio = () => {
   const c = cfg(); setTimeout(() => notifTick(false), 1500);
   return `<div class="home"><div class="hbar">${vistaBtn()}<span><b>${esc(S.user.nombre)}</b> · ${ROLES[S.user.rol]}</span><button type="button" class="btn sm" data-act="myPw">Contraseña</button><button type="button" class="btn sm" data-act="notif">Notificaciones</button>${instBtn('btn sm')}<button type="button" class="btn sm" data-act="logout">Salir</button><span class="net ${Store.db ? '' : 'loc'}">${Store.db ? 'En línea' : 'Local'}</span></div>
-  <div class="hero">${logoImg('logo-hero')}<h1 class="sr">${esc(c.sistema)}</h1>${c.empresa !== c.sistema ? `<p>${esc(c.empresa)}</p>` : ''}
-  ${S.user.rol === 'colaborador' ? '' : `<div class="hgo"><button type="button" class="btn pri" data-act="newFac">Nueva factura</button><button type="button" class="btn" data-act="newCot">Nueva cotización</button>${solOK() ? `<button type="button" class="btn" data-act="go" data-v="solicitudes">Cotización en línea${S.solN ? ' (' + S.solN + ')' : ''}</button>` : ''}<button type="button" class="btn" data-act="go" data-v="cotizaciones" data-tab="orden">Órdenes de trabajo y proceso</button></div>`}</div>
-  ${avisosHTML()}<div class="hgrid">${HOME.filter(h => can(h[0])).map(h => `<button type="button" class="hb" style="--c:${h[3]}" data-act="go" data-v="${h[0]}" ${h[4] ? `data-tab="${h[4]}"` : 'data-tab="vigentes"'}><b>${h[1]}</b><span>${h[2]}</span></button>`).join('')}</div><p class="muted small" style="text-align:center;margin:14px 0 0">Versión ${APP_VER} · <button type="button" class="btn sm" data-act="updBuscar">Buscar actualización</button></p></div>`;
+  <header class="masthead">${logoImg('logo-hero')}<h1 class="sr">${esc(c.sistema)}</h1>${c.empresa !== c.sistema ? `<p>${esc(c.empresa)}</p>` : ''}
+  ${S.user.rol === 'colaborador' ? '' : `<div class="hgo"><button type="button" class="btn pri" data-act="newFac">Nueva factura</button><button type="button" class="btn" data-act="newCot">Nueva cotización</button>${solOK() ? `<button type="button" class="btn" data-act="go" data-v="solicitudes">Cotización en línea${S.solN ? ' (' + S.solN + ')' : ''}</button>` : ''}<button type="button" class="btn" data-act="go" data-v="cotizaciones" data-tab="orden">Órdenes de trabajo y proceso</button></div>`}</header>
+  ${S.user.rol === 'colaborador' ? '' : flujoHTML()}${avisosHTML()}${modsHTML()}<p class="muted small" style="text-align:center;margin:14px 0 0">Versión ${APP_VER} · <button type="button" class="btn sm" data-act="updBuscar">Buscar actualización</button></p></div>`;
 };
 
 /* ---- Clientes ---- */
@@ -2626,7 +2682,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) noti
 setInterval(() => notifTick(false), 5 * 60 * 1000);
 Object.assign(A, { notif: () => notifModal(), notifProbar: async () => { if (!notifOK()) return; if (Notification.permission !== 'granted') { const r = await Notification.requestPermission(); if (r !== 'granted') return toast('Sin permiso del navegador para notificar', 'bad'); } const ok = await notifShow('Prixma Art', 'Así se verán tus avisos de pendientes.', { v: 'inicio', tab: '' }, 'prueba'); toast(ok ? 'Notificación enviada' : 'No se pudo mostrar la notificación', ok ? '' : 'bad'); } });
 /* ---- Versión del programa y actualización en línea ---- */
-const APP_VER = '2026.12.31.2';
+const APP_VER = '2026.12.31.3';
 const updOK = () => !inArtifact && (location.protocol === 'https:' || location.hostname === 'localhost') && !!window.fetch;
 let UPD = { nueva: '', ult: 0 };
 function updBar() {
@@ -3038,5 +3094,6 @@ async function supaGate() {
   }
 })();
 </script>
+
 
 </body></html>
