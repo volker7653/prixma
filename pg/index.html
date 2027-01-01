@@ -308,6 +308,11 @@ td.acts{min-width:0}
 @media (max-width:860px){.vside{display:none}}
 @media (prefers-reduced-motion:reduce){.nav details.ng>summary::after{transition:none}}
 @media print{details.mas{display:none!important}}
+#hmenu .hscrim{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:90}
+#hmenu .hpanel{position:fixed;left:0;top:0;bottom:0;width:min(320px,88vw);z-index:95;background:var(--side);color:var(--side-ink);padding:max(14px,env(safe-area-inset-top,0px)) 12px 16px;overflow:auto;border-radius:0 16px 16px 0;box-shadow:var(--shadow)}
+#hmenu .hhead{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}
+#hmenu .nav{display:flex;flex-direction:column;overflow:visible}
+@media print{#hmenu{display:none!important}}
 </style>
 <div id="app"><p class="boot">Cargando…</p></div>
 <div id="modal-root"></div>
@@ -1183,7 +1188,7 @@ function modsHTML() {
 }
 VIEWS.inicio = () => {
   const c = cfg(); setTimeout(() => notifTick(false), 1500);
-  return `<div class="home"><div class="hbar">${vistaBtn()}<span><b>${esc(S.user.nombre)}</b> · ${ROLES[S.user.rol]}</span><button type="button" class="btn sm" data-act="myPw">Contraseña</button><button type="button" class="btn sm" data-act="notif">Notificaciones</button>${instBtn('btn sm')}<button type="button" class="btn sm" data-act="logout">Salir</button><span class="net ${Store.db ? '' : 'loc'}">${Store.db ? 'En línea' : 'Local'}</span></div>
+  return `<div class="home"><div class="hbar">${vistaBtn()}<button type="button" class="btn sm" data-act="homeMenu" aria-label="Abrir el menú">☰ Menú</button><span><b>${esc(S.user.nombre)}</b> · ${ROLES[S.user.rol]}</span><button type="button" class="btn sm" data-act="myPw">Contraseña</button><button type="button" class="btn sm" data-act="notif">Notificaciones</button>${instBtn('btn sm')}<button type="button" class="btn sm" data-act="logout">Salir</button><span class="net ${Store.db ? '' : 'loc'}">${Store.db ? 'En línea' : 'Local'}</span></div>
   <header class="masthead">${logoImg('logo-hero')}<h1 class="sr">${esc(c.sistema)}</h1>${c.empresa !== c.sistema ? `<p>${esc(c.empresa)}</p>` : ''}
   ${S.user.rol === 'colaborador' ? '' : `<div class="hgo"><button type="button" class="btn pri" data-act="newFac">Nueva factura</button><button type="button" class="btn" data-act="newCot">Nueva cotización</button>${solOK() ? `<button type="button" class="btn" data-act="go" data-v="solicitudes">Cotización en línea${S.solN ? ' (' + S.solN + ')' : ''}</button>` : ''}<button type="button" class="btn" data-act="go" data-v="cotizaciones" data-tab="orden">Órdenes de trabajo y proceso</button></div>`}</header>
   ${S.user.rol === 'colaborador' ? '' : flujoHTML()}${avisosHTML()}${modsHTML()}<p class="muted small" style="text-align:center;margin:14px 0 0">Versión ${APP_VER} · <button type="button" class="btn sm" data-act="updBuscar">Buscar actualización</button></p></div>`;
@@ -2766,7 +2771,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) noti
 setInterval(() => notifTick(false), 5 * 60 * 1000);
 Object.assign(A, { notif: () => notifModal(), notifProbar: async () => { if (!notifOK()) return; if (Notification.permission !== 'granted') { const r = await Notification.requestPermission(); if (r !== 'granted') return toast('Sin permiso del navegador para notificar', 'bad'); } const ok = await notifShow('Prixma Art', 'Así se verán tus avisos de pendientes.', { v: 'inicio', tab: '' }, 'prueba'); toast(ok ? 'Notificación enviada' : 'No se pudo mostrar la notificación', ok ? '' : 'bad'); } });
 /* ---- Versión del programa y actualización en línea ---- */
-const APP_VER = '2026.12.31.6';
+const APP_VER = '2026.12.31.7';
 const updOK = () => !inArtifact && (location.protocol === 'https:' || location.hostname === 'localhost') && !!window.fetch;
 let UPD = { nueva: '', ult: 0 };
 function updBar() {
@@ -2904,6 +2909,17 @@ window.addEventListener('scroll', () => masCerrar(null), true);
 window.addEventListener('resize', () => masCerrar(null));
 document.addEventListener('keydown', e => { if (e.key === 'Escape') masCerrar(null); });
 { let q = 0; new MutationObserver(() => { if (q) return; q = requestAnimationFrame(() => { q = 0; masPass(); }); }).observe(document.body, { childList: true, subtree: true }); }
+
+/* Menú desplegable también en Inicio */
+function navHTMLHome() { return NAV.map(([g, its0]) => { const its = its0.filter(([v]) => can(v)); return its.length ? `<details class="ng" data-g="${esc(g)}" open><summary>${g}<small>${its.length}</small></summary>` + its.map(([v, t]) => `<button type="button" data-act="go" data-v="${v}" ${S.view === v ? 'aria-current="page"' : ''}>${t}</button>`).join('') + '</details>' : ''; }).join(''); }
+A.homeMenu = () => {
+  const ya = document.getElementById('hmenu'); if (ya) { ya.remove(); return; }
+  const d = document.createElement('div'); d.id = 'hmenu';
+  d.innerHTML = `<div class="hscrim" data-act="homeMenu"></div><aside class="hpanel"><div class="hhead"><b>${esc(cfg().sistema)}</b><button type="button" class="btn sm" data-act="homeMenu" aria-label="Cerrar el menú">✕</button></div><nav class="nav" aria-label="Secciones">${navHTMLHome()}</nav></aside>`;
+  document.body.appendChild(d);
+};
+{ const _go3 = A.go; A.go = function () { const m = document.getElementById('hmenu'); if (m) m.remove(); return _go3.apply(this, arguments); }; }
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { const m = document.getElementById('hmenu'); if (m) m.remove(); } });
 document.addEventListener('click', async e => {
   const t = e.target.closest('[data-act]'); if (!t) return; const fn = A[t.dataset.act]; if (!fn) return;
   { const G = { cotEstadoSet: 'cotizaciones', cotRenovar: 'cotizaciones', cotEliminar: 'cotizaciones', cotFacturar: 'cotizaciones', markPaid: 'facturas', abono: 'facturas', setEtapa: 'facturas', delFac: 'facturas', delNc: 'notas' }; if (G[t.dataset.act] && t.dataset.id && busyDoc(G[t.dataset.act], t.dataset.id)) return; }
