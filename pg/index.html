@@ -635,7 +635,9 @@ function perDef() { if (!S.per) S.per = { d: monthStart(), h: today() }; return 
 
 /* ============ inventario ============ */
 async function moveStock(pid, delta, tipo, ref, nota, extra) {
-  const p0 = Store.col('productos')[pid]; if (!p0 || p0.tipo === 'servicio') return;
+  let p0 = Store.col('productos')[pid]; for (let i = 0; !p0 && i < 6; i++) { await new Promise(r => setTimeout(r, 250)); p0 = Store.col('productos')[pid]; }
+  if (!p0) throw new Error('No se encontró el producto para actualizar su existencia. Inténtalo otra vez.');
+  if (p0.tipo === 'servicio') return;
   const p = cl(p0); p.stock = r3((p.stock || 0) + delta); if (extra && extra.costo != null && extra.costo > 0) p.costo = extra.costo;
   await Store.put('productos', pid, p);
   await Store.put('kardex', uid(), { pid, codigo: p.codigo, nombre: p.nombre, fecha: today(), ts: Date.now(), tipo, cant: delta, saldo: p.stock, ref: ref || '', nota: nota || '', usuario: S.user ? S.user.usuario : '' });
@@ -1344,8 +1346,10 @@ function prodModal(id, pre, after) {
       if (!codigo) codigo = (d.tipo === 'insumo' ? 'INS-' : 'PRD-') + pad(await Store.nextNum(d.tipo === 'insumo' ? 'INS' : 'PRD'), 4);
       const o = id ? cl(p) : { stock: 0, creado: Date.now() };
       Object.assign(o, { codigo, nombre: d.nombre.trim(), tipo: d.tipo, categoria: d.categoria.trim(), unidad: d.unidad.trim(), costo: num(d.costo), precio: num(d.precio), itbms: d.itbms === '' ? null : num(d.itbms), minimo: num(d.minimo), activo: d.activo });
-      const nid = id || uid(); await Store.put('productos', nid, o);
-      if (!id && num(d.stock) > 0 && d.tipo !== 'servicio') await moveStock(nid, num(d.stock), 'inicial', '', 'Existencia inicial');
+      const nid = id || uid(), ini = !id && d.tipo !== 'servicio' ? r3(num(d.stock)) : 0;
+      if (ini > 0) o.stock = ini;
+      await Store.put('productos', nid, o);
+      if (ini > 0) await Store.put('kardex', uid(), { pid: nid, codigo: o.codigo, nombre: o.nombre, fecha: today(), ts: Date.now(), tipo: 'inicial', cant: ini, saldo: ini, ref: '', nota: 'Existencia inicial', usuario: S.user ? S.user.usuario : '' });
       toast('Producto guardado'); if (after) after(nid);
     }
   });
@@ -2716,7 +2720,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) noti
 setInterval(() => notifTick(false), 5 * 60 * 1000);
 Object.assign(A, { notif: () => notifModal(), notifProbar: async () => { if (!notifOK()) return; if (Notification.permission !== 'granted') { const r = await Notification.requestPermission(); if (r !== 'granted') return toast('Sin permiso del navegador para notificar', 'bad'); } const ok = await notifShow('Prixma Art', 'Así se verán tus avisos de pendientes.', { v: 'inicio', tab: '' }, 'prueba'); toast(ok ? 'Notificación enviada' : 'No se pudo mostrar la notificación', ok ? '' : 'bad'); } });
 /* ---- Versión del programa y actualización en línea ---- */
-const APP_VER = '2026.12.31.4';
+const APP_VER = '2026.12.31.5';
 const updOK = () => !inArtifact && (location.protocol === 'https:' || location.hostname === 'localhost') && !!window.fetch;
 let UPD = { nueva: '', ult: 0 };
 function updBar() {
