@@ -274,6 +274,40 @@ a{color:var(--p4);text-underline-offset:3px}
   .flow strong{grid-column:2;grid-row:1/span 2;font-size:28px}
   .mods{grid-template-columns:1fr}
 }
+/* ===== Menú desplegable y acciones "Más" ===== */
+.nav details.ng{border:0;margin:0}
+.nav details.ng>summary{list-style:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:8px;margin:10px 0 2px;padding:8px 10px;border-radius:8px;font-size:13px;font-weight:600;color:var(--side-ink);opacity:.85;user-select:none}
+.nav details.ng>summary::-webkit-details-marker{display:none}
+.nav details.ng>summary::after{content:"";width:7px;height:7px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(-45deg);transition:transform .15s;flex:none;margin-left:auto;margin-right:2px}
+.nav details.ng[open]>summary::after{transform:rotate(45deg)}
+.nav details.ng>summary small{order:2;font-size:11px;font-weight:500;opacity:.55}
+.nav details.ng>summary:hover{background:rgba(255,255,255,.06);opacity:1}
+.nav details.ng[open]>summary{opacity:1}
+.nav details.ng>button{display:block;width:100%;text-align:left;margin-top:1px}
+.nav details.ng:has([aria-current="page"])>summary{color:var(--ink)}
+.vside{display:flex;align-items:center;gap:6px}
+.vside .sideoff{margin-left:auto;min-height:32px;padding:0 9px}
+@media (min-width:861px){
+  .app.side-off{grid-template-columns:minmax(0,1fr)}
+  .app.side-off .side{display:none}
+  .app.side-off .mbar{display:flex;align-items:center;gap:10px;position:sticky;top:0;z-index:30;background:var(--bg);padding:10px 0;border-bottom:1px solid var(--line)}
+  .app.side-off .mbar b{flex:1;min-width:0;font-family:var(--f-head);font-size:17px}
+}
+details.mas{display:inline-block;position:relative;margin-left:4px;vertical-align:middle}
+details.mas>summary{list-style:none;cursor:pointer;display:inline-flex;align-items:center;gap:5px;user-select:none}
+details.mas>summary::-webkit-details-marker{display:none}
+details.mas>summary::after{content:"";width:5px;height:5px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(45deg) translateY(-2px)}
+details.mas[open]>summary{color:var(--ink);background:#1c1e24;border-color:var(--line)}
+details.mas .mm{position:fixed;z-index:80;min-width:200px;max-width:min(320px,calc(100vw - 16px));display:flex;flex-direction:column;padding:6px;background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:0 14px 40px rgba(0,0,0,.5)}
+details.mas .mm .btn,td.acts details.mas .mm .btn{margin:0;width:100%;justify-content:flex-start;text-align:left;min-height:38px;border:0;background:transparent;border-radius:8px;color:var(--ink);font-size:14px;white-space:normal}
+details.mas .mm .btn:hover{background:#23252c}
+details.mas .mm .btn.bad{color:var(--bad)}
+details.mas .mm .btn.pri{color:var(--accent);font-weight:600}
+td.acts{min-width:0}
+@media (max-width:860px){td.acts{min-width:0}}
+@media (max-width:860px){.vside{display:none}}
+@media (prefers-reduced-motion:reduce){.nav details.ng>summary::after{transition:none}}
+@media print{details.mas{display:none!important}}
 </style>
 <div id="app"><p class="boot">Cargando…</p></div>
 <div id="modal-root"></div>
@@ -540,10 +574,10 @@ function render() {
   }
   if (!can(S.view)) S.view = 'inicio';
   const c = cfg();
-  const nav = NAV.map(([g, items]) => { const its = items.filter(([v]) => can(v)); return its.length ? `<h4>${g}</h4>` + its.map(([v, t]) => `<button type="button" data-act="go" data-v="${v}" ${S.view === v ? 'aria-current="page"' : ''}>${t}</button>`).join('') : ''; }).join('');
+  const nav = NAV.map(([g, items]) => { const its = items.filter(([v]) => can(v)); if (!its.length) return ''; const op = navAbierto(g, its); return `<details class="ng" data-g="${esc(g)}"${op ? ' open' : ''}><summary>${g}<small>${its.length}</small></summary>` + its.map(([v, t]) => `<button type="button" data-act="go" data-v="${v}" ${S.view === v ? 'aria-current="page"' : ''}>${t}</button>`).join('') + '</details>'; }).join('');
   if (S.view === 'inicio') { root.innerHTML = VIEWS.inicio(); S.drawn = 'app'; setTimeout(autoBackup, 1500); setTimeout(moverVencidas, 3500); return; }
   const vt = (NAV.flatMap(g => g[1]).find(x => x[0] === S.view) || [0, ''])[1];
-  root.innerHTML = `<div class="app${S.menuOpen ? ' menu-open' : ''}"><div class="mbar">${vistaBtn()}<button type="button" class="btn" data-act="menu" aria-label="Abrir menú">☰</button><b>${esc(vt)}</b><button type="button" class="btn sm" data-act="go" data-v="inicio">Inicio</button></div><div class="scrim" data-act="menu"></div><aside class="side"><div class="vside">${vistaBtn()}</div><div style="display:flex;flex-direction:column;gap:8px">${logoImg('logo-side')}<div class="brand" style="padding:0 4px"><div><b>${esc(c.sistema)}</b><small>${esc(c.empresa)}</small></div></div></div>
+  root.innerHTML = `<div class="app${S.menuOpen ? ' menu-open' : ''}${sideOff() ? ' side-off' : ''}"><div class="mbar">${vistaBtn()}<button type="button" class="btn" data-act="menu" aria-label="Abrir menú">☰</button><b>${esc(vt)}</b><button type="button" class="btn sm" data-act="go" data-v="inicio">Inicio</button></div><div class="scrim" data-act="menu"></div><aside class="side"><div class="vside">${vistaBtn()}<button type="button" class="btn sm sideoff" data-act="sideToggle" title="Ocultar el menú lateral" aria-label="Ocultar el menú lateral">⇤</button></div><div style="display:flex;flex-direction:column;gap:8px">${logoImg('logo-side')}<div class="brand" style="padding:0 4px"><div><b>${esc(c.sistema)}</b><small>${esc(c.empresa)}</small></div></div></div>
   <nav class="nav" aria-label="Secciones">${nav}</nav>
   <div class="who"><div><b>${esc(S.user.nombre)}</b>${ROLES[S.user.rol]}</div><div class="row"><button type="button" data-act="myPw">Contraseña</button>${instBtn('')}<button type="button" data-act="logout">Salir</button></div>
   <span class="net ${Store.db ? '' : 'loc'}">${Store.db ? 'En línea · compartido' : 'Local · solo este equipo'}</span>${S.noPersist ? '<span class="small" style="color:var(--p2)">No se puede guardar en este navegador.</span>' : ''}${S.slow ? '<span class="small" style="color:var(--p2)">Conexión lenta: los datos pueden estar desactualizados.</span>' : ''}</div></aside>
@@ -2682,7 +2716,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) noti
 setInterval(() => notifTick(false), 5 * 60 * 1000);
 Object.assign(A, { notif: () => notifModal(), notifProbar: async () => { if (!notifOK()) return; if (Notification.permission !== 'granted') { const r = await Notification.requestPermission(); if (r !== 'granted') return toast('Sin permiso del navegador para notificar', 'bad'); } const ok = await notifShow('Prixma Art', 'Así se verán tus avisos de pendientes.', { v: 'inicio', tab: '' }, 'prueba'); toast(ok ? 'Notificación enviada' : 'No se pudo mostrar la notificación', ok ? '' : 'bad'); } });
 /* ---- Versión del programa y actualización en línea ---- */
-const APP_VER = '2026.12.31.3';
+const APP_VER = '2026.12.31.4';
 const updOK = () => !inArtifact && (location.protocol === 'https:' || location.hostname === 'localhost') && !!window.fetch;
 let UPD = { nueva: '', ult: 0 };
 function updBar() {
@@ -2780,6 +2814,46 @@ vistaAplicar();
 { const _go = A.go; A.go = function () { S.menuOpen = false; return _go.apply(this, arguments); }; }
 A.menu = () => { S.menuOpen = !S.menuOpen; const a = document.querySelector('.app'); if (a) a.classList.toggle('menu-open', !!S.menuOpen); };
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && S.menuOpen) A.menu(); });
+
+/* ===== Menú desplegable, barra lateral plegable y acciones "Más" ===== */
+const NAVLS = 'prixma_nav', SIDELS = 'prixma_sideoff';
+function navLoad() { if (!S.navOpen) { try { S.navOpen = JSON.parse(localStorage.getItem(NAVLS) || '{}') || {}; } catch (e) { S.navOpen = {}; } } return S.navOpen; }
+function navAbierto(g, its) { if (window.__NOMAS) return true; const o = navLoad(); return o[g] !== undefined ? !!o[g] : its.some(([v]) => v === S.view); }
+function navGuardar() { try { localStorage.setItem(NAVLS, JSON.stringify(navLoad())); } catch (e) { } }
+function sideOff() { if (S.sideOff === undefined) { try { S.sideOff = localStorage.getItem(SIDELS) === '1'; } catch (e) { S.sideOff = false; } } return !!S.sideOff; }
+A.sideToggle = () => { S.sideOff = !sideOff(); try { localStorage.setItem(SIDELS, S.sideOff ? '1' : '0'); } catch (e) { } const a = document.querySelector('.app'); if (a) a.classList.toggle('side-off', S.sideOff); };
+{ const _go2 = A.go; A.go = function (t) { try { const v = t && t.dataset && t.dataset.v; const g = NAV.find(x => x[1].some(y => y[0] === v)); if (g) { navLoad()[g[0]] = true; navGuardar(); } } catch (e) { } return _go2.apply(this, arguments); }; }
+{ const _menu = A.menu; A.menu = function () { if (window.matchMedia('(min-width:861px)').matches) return A.sideToggle(); return _menu.apply(this, arguments); }; }
+document.addEventListener('toggle', e => { const d = e.target; if (d && d.classList && d.classList.contains('ng')) { navLoad()[d.dataset.g] = d.open; navGuardar(); } }, true);
+/* Acciones de cada fila: una o dos a la vista, el resto dentro de "Más" */
+function masCerrar(except) { document.querySelectorAll('details.mas[open]').forEach(d => { if (d !== except) d.open = false; }); }
+function masPass() {
+  if (window.__NOMAS) return;
+  document.querySelectorAll('td.acts:not([data-mas])').forEach(td => {
+    td.setAttribute('data-mas', '1');
+    const bs = [...td.children].filter(x => x.tagName === 'BUTTON' && x.classList.contains('btn'));
+    if (bs.length <= 2) return;
+    const first = bs[0], pri = bs.find(b => b !== first && b.classList.contains('pri'));
+    const vis = new Set([first]); if (pri) vis.add(pri);
+    const rest = bs.filter(b => !vis.has(b)); if (rest.length < 2) return;
+    const d = document.createElement('details'); d.className = 'mas';
+    const sm = document.createElement('summary'); sm.className = 'btn sm'; sm.textContent = 'Más'; sm.setAttribute('aria-label', 'Más acciones');
+    const mm = document.createElement('div'); mm.className = 'mm'; mm.setAttribute('role', 'menu');
+    rest.forEach(b => { b.classList.remove('sm'); mm.appendChild(b); });
+    d.append(sm, mm); td.appendChild(d);
+  });
+}
+document.addEventListener('toggle', e => {
+  const d = e.target; if (!d || !d.classList || !d.classList.contains('mas')) return;
+  if (!d.open) return; masCerrar(d);
+  const r = d.querySelector('summary').getBoundingClientRect(), m = d.querySelector('.mm');
+  m.style.visibility = 'hidden'; requestAnimationFrame(() => { const h = m.offsetHeight, w = m.offsetWidth; let top = r.bottom + 4; if (top + h > innerHeight - 8) top = Math.max(8, r.top - h - 4); m.style.top = top + 'px'; m.style.left = Math.max(8, Math.min(r.right - w, innerWidth - w - 8)) + 'px'; m.style.visibility = ''; });
+}, true);
+document.addEventListener('click', e => { if (!e.target.closest('details.mas') || e.target.closest('.mm [data-act]')) setTimeout(() => masCerrar(null), 0); }, true);
+window.addEventListener('scroll', () => masCerrar(null), true);
+window.addEventListener('resize', () => masCerrar(null));
+document.addEventListener('keydown', e => { if (e.key === 'Escape') masCerrar(null); });
+{ let q = 0; new MutationObserver(() => { if (q) return; q = requestAnimationFrame(() => { q = 0; masPass(); }); }).observe(document.body, { childList: true, subtree: true }); }
 document.addEventListener('click', async e => {
   const t = e.target.closest('[data-act]'); if (!t) return; const fn = A[t.dataset.act]; if (!fn) return;
   { const G = { cotEstadoSet: 'cotizaciones', cotRenovar: 'cotizaciones', cotEliminar: 'cotizaciones', cotFacturar: 'cotizaciones', markPaid: 'facturas', abono: 'facturas', setEtapa: 'facturas', delFac: 'facturas', delNc: 'notas' }; if (G[t.dataset.act] && t.dataset.id && busyDoc(G[t.dataset.act], t.dataset.id)) return; }
