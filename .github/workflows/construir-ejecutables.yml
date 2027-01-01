@@ -55,3 +55,51 @@ jobs:
           try { Invoke-WebRequest http://localhost:8099/rest/v1/docs -UseBasicParsing } catch { "sin token: $($_.Exception.Response.StatusCode.value__)" }
           & "c/Prixma-cliente-windows-x64/prixma-cliente-windows-x64.exe" --version
           Stop-Process $p -Force
+  instaladores:
+    needs: construir
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: paquetes, path: paq }
+      - name: Preparar programas
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory servidor/dist -Force | Out-Null
+          foreach ($r in 'servidor','cliente') {
+            Expand-Archive "paq/Prixma-$r-windows-x64.zip" -DestinationPath "tmp-$r"
+            Copy-Item "tmp-$r/Prixma-$r-windows-x64/prixma-$r-windows-x64.exe" servidor/dist/
+          }
+      - name: Instalar Inno Setup
+        shell: pwsh
+        run: choco install innosetup -y --no-progress
+      - name: Crear Setup.exe del servidor y del cliente
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          $ver = (& servidor/dist/prixma-servidor-windows-x64.exe --version | Select-Object -First 1).Trim()
+          Set-Location servidor/instalador
+          & $iscc "/DVer=$ver" servidor.iss
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          & $iscc "/DVer=$ver" cliente.iss
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Get-ChildItem salida | Format-Table Name, Length
+      - uses: actions/upload-artifact@v4
+        with:
+          name: instaladores
+          path: servidor/instalador/salida/*.exe
+      - name: Probar instalador del servidor
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $p = Start-Process servidor/instalador/salida/Prixma-Servidor-Setup.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/PUERTO=8097','/CLAVE=claveprueba1','/LOG=setup.log' -Wait -PassThru
+          "codigo instalador: $($p.ExitCode)"
+          Start-Sleep 6
+          (Invoke-WebRequest http://localhost:8097/salud -UseBasicParsing).Content
+          $c = (Invoke-WebRequest http://localhost:8097/celular -UseBasicParsing).Content; "celular: $($c.Length) bytes; QR: $($c -match '<svg')"
+          (Invoke-WebRequest http://localhost:8097/manifest.webmanifest -UseBasicParsing).Content
+      - name: Publicar instaladores en Releases
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: servidor/instalador/salida/*.exe

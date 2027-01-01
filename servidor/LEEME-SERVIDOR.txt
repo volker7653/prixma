@@ -1,5 +1,10 @@
 PRIXMA ART - SERVIDOR
-=====================
+Software de ventas, inventario y contabilidad
+=============================================
+En Windows lo más fácil es el instalador "Prixma-Servidor-Setup.exe" (pide el puerto y la clave, lo deja funcionando y abre el puerto del firewall).
+Al abrir el programa por primera vez pide el nombre de la empresa, el logo y los datos de la empresa.
+En http://IP:PUERTO/celular ve la dirección recomendada y el código QR para instalar la app de celular con el logo de tu empresa.
+
 Un solo archivo. Guarda todo en la carpeta "datos" junto al programa (base SQLite + respaldos diarios automáticos).
 
 INSTALAR

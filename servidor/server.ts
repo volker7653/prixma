@@ -4,6 +4,7 @@ import { createHmac, randomBytes, scryptSync, timingSafeEqual } from 'node:crypt
 import { existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync, unlinkSync } from 'node:fs';
 import { join, dirname, resolve } from 'node:path';
 import { networkInterfaces } from 'node:os';
+import qrcode from 'qrcode-generator';
 import appHtml from './app.html' with { type: 'text' };
 import swJs from './assets/sw.js' with { type: 'text' };
 import manifest from './assets/manifest.webmanifest' with { type: 'text' };
@@ -21,22 +22,32 @@ if (has('ayuda') || has('help') || has('h')) {
   console.log(`Prixma Art · servidor ${VERSION}
 Uso: prixma-servidor [opciones]
   --puerto N              Puerto (por defecto 8080)
+  --ip DIRECCIÓN          IP donde escucha el servidor (por defecto 0.0.0.0 = todas las redes)
+  --listar-ip             Muestra las IP de este equipo (la recomendada va primero)
   --datos CARPETA         Dónde guardar la base de datos (por defecto ./datos junto al programa)
   --clave NUEVA           Cambia la clave de la base de datos (cierra las sesiones abiertas)
   --cert ARCHIVO --key ARCHIVO   Activa https con tu certificado
+  --configurar            Solo guarda la clave (--clave) y termina (lo usa el instalador)
   --instalar-servicio     Lo deja arrancando solo con el servidor (Windows o Linux, como administrador)
   --version               Muestra la versión`);
   process.exit(0);
 }
 if (has('version')) { console.log(VERSION); process.exit(0); }
+if (has('listar-ip')) { const d = direcciones(); console.log(d.length ? d.map((x, i) => `${x.ip}|${x.nombre}|${i === 0 ? 'recomendada' : ''}`).join('\n') : ''); process.exit(0); }
 
-const PORT = Number(opt('puerto', process.env.PORT || '8080'));
 const DATA = resolve(opt('datos', process.env.PRIXMA_DATOS || join(exeDir, 'datos')));
 mkdirSync(DATA, { recursive: true }); mkdirSync(join(DATA, 'respaldos'), { recursive: true });
+/* Red: --puerto e --ip se recuerdan en datos/red.json (se pueden editar ahí) */
+const redPath = join(DATA, 'red.json'); let red: { puerto?: number; ip?: string } = {}; try { red = JSON.parse(readFileSync(redPath, 'utf8')); } catch { }
+const PORT = Number(opt('puerto', String(red.puerto || process.env.PORT || '8080')));
+const BIND = opt('ip', red.ip || '0.0.0.0');
+if (!Number.isInteger(PORT) || PORT < 1 || PORT > 65535) { console.log('Puerto no válido: ' + PORT); process.exit(1); }
+if (!/^(\d{1,3}\.){3}\d{1,3}$/.test(BIND) || BIND.split('.').some(n => Number(n) > 255)) { console.log('IP no válida: ' + BIND + ' (ejemplo: 192.168.1.10, o 0.0.0.0 para todas las redes)'); process.exit(1); }
+if (has('puerto') || has('ip')) { try { writeFileSync(redPath, JSON.stringify({ puerto: PORT, ip: BIND }, null, 1)); } catch { } }
 
 /* ---- instalar como servicio ---- */
 if (has('instalar-servicio')) {
-  const exe = process.execPath, extra = `--puerto ${PORT} --datos "${DATA}"` + (opt('cert') ? ` --cert "${opt('cert')}" --key "${opt('key')}"` : '');
+  const exe = process.execPath, extra = `--puerto ${PORT} --ip ${BIND} --datos "${DATA}"` + (opt('cert') ? ` --cert "${opt('cert')}" --key "${opt('key')}"` : '');
   if (process.platform === 'win32') {
     const r = Bun.spawnSync(['schtasks', '/Create', '/F', '/TN', 'PrixmaArt', '/SC', 'ONSTART', '/RU', 'SYSTEM', '/RL', 'HIGHEST', '/TR', `"${exe}" ${extra}`]);
     console.log(new TextDecoder().decode(r.stdout) + new TextDecoder().decode(r.stderr));
@@ -59,6 +70,8 @@ function setPw(pw: string): Cfg { const salt = randomBytes(16).toString('hex'); 
 let cfg: Cfg; const cfgJustSet = !existsSync(cfgPath) && !!opt('clave');
 if (existsSync(cfgPath)) cfg = JSON.parse(readFileSync(cfgPath, 'utf8')); else if (opt('clave')) { if (opt('clave').length < 8) { console.log('La clave debe tener al menos 8 caracteres.'); process.exit(1); } cfg = setPw(opt('clave')); console.log('Clave de la base de datos establecida.'); } else { const pw = newPw(); cfg = setPw(pw); writeFileSync(join(DATA, 'CLAVE-INICIAL.txt'), `Clave de la base de datos de Prixma Art:\n\n${pw}\n\nSe pide una sola vez en cada celular o computadora, la primera vez que entras.\nGuarda esta clave y luego borra este archivo.\nPara cambiarla: prixma-servidor --clave NUEVA\n`); console.log('\n*** Primera vez: la clave de la base de datos es:  ' + pw + '  (también está en ' + join(DATA, 'CLAVE-INICIAL.txt') + ') ***\n'); }
 if (opt('clave') && !cfgJustSet) { if (opt('clave').length < 8) { console.log('La clave debe tener al menos 8 caracteres.'); process.exit(1); } cfg = setPw(opt('clave')); try { unlinkSync(join(DATA, 'CLAVE-INICIAL.txt')); } catch { } console.log('Clave cambiada. Las sesiones abiertas se cerrarán.'); }
+
+if (has('configurar')) { console.log('Configuración guardada.'); process.exit(0); }
 
 /* ---- base de datos ---- */
 const db = new Database(join(DATA, 'prixma.db'), { create: true });
@@ -142,21 +155,65 @@ async function nextNum(req: Request) {
   return J(String(n));
 }
 
+/* ---- datos de la empresa, app de celular y dirección recomendada ---- */
+const settingsDoc = (id: string): any => { try { const r = db.query("SELECT data FROM docs WHERE col='settings' AND id=?").get(id) as any; return r ? JSON.parse(r.data) : null; } catch { return null; } };
+const dataUrl = (u: any): Buffer | null => { const m = /^data:[^;]+;base64,(.+)$/.exec(String(u || '')); return m ? Buffer.from(m[1], 'base64') : null; };
+const escH = (t: any) => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' } as any)[c]);
+const empresa = () => String((settingsDoc('main') || {}).empresa || '').trim() || 'Prixma Art';
+function manifestDin() {
+  const ic = settingsDoc('icons'), v = ic && ic.n ? '?v=' + ic.n : '', nom = empresa();
+  return JSON.stringify({ name: nom, short_name: nom.length > 14 ? nom.slice(0, 14) : nom, description: 'Software de ventas, inventario y contabilidad de ' + nom, lang: 'es', start_url: '/', scope: '/', display: 'standalone', orientation: 'any', background_color: '#000000', theme_color: '#000000',
+    icons: [{ src: '/icon-192.png' + v, sizes: '192x192', type: 'image/png', purpose: 'any' }, { src: '/icon-512.png' + v, sizes: '512x512', type: 'image/png', purpose: 'any' }, { src: '/icon-512.png' + v, sizes: '512x512', type: 'image/png', purpose: 'maskable' }] });
+}
+function iconoDin(nom: 'i192' | 'i512' | 'i180', def: any): Response {
+  const ic = settingsDoc('icons'), b = ic ? dataUrl(ic[nom]) : null;
+  return b ? new Response(b, { headers: { 'content-type': 'image/png', 'cache-control': 'no-cache' } }) : new Response(Bun.file(def));
+}
+/* Dirección recomendada: red privada real (no Docker, VirtualBox, VMware ni 169.254) */
+function direcciones() {
+  const out: { ip: string; nombre: string; punt: number }[] = [];
+  for (const [nombre, l] of Object.entries(networkInterfaces())) for (const x of (l || []) as any[]) {
+    if (!x || x.family !== 'IPv4' || x.internal) continue; const ip: string = x.address; let punt = 1;
+    if (/^169\.254\./.test(ip)) continue;
+    if (/^192\.168\./.test(ip)) punt = 4; else if (/^10\./.test(ip)) punt = 3; else if (/^172\.(1[6-9]|2\d|3[01])\./.test(ip)) punt = 2;
+    if (/^192\.168\.(56|99|137|122)\./.test(ip) || /^172\.(17|18)\./.test(ip) || /docker|vbox|virtual|vmware|vethernet|wsl|br-|veth|tailscale|zerotier/i.test(nombre)) punt = 0.5;
+    if (/wi-?fi|wlan|wireless|ethernet|eth|en\d|eno|enp/i.test(nombre)) punt += .5;
+    out.push({ ip, nombre, punt });
+  }
+  return out.sort((a, b) => b.punt - a.punt);
+}
+function paginaCelular(host: string, port: number, sch: string) {
+  const d = direcciones().filter(x => BIND === '0.0.0.0' || x.ip === BIND), rec = d[0], main = settingsDoc('main') || {}, nom = empresa();
+  const base = rec ? `${sch}://${rec.ip}:${port}` : `${sch}://${host}`;
+  const qr = qrcode(0, 'M'); qr.addData(base + '/'); qr.make(); const svg = qr.createSvgTag({ cellSize: 6, margin: 2, scalable: true });
+  const logo = main.logo ? `<img src="${escH(main.logo)}" alt="" style="max-width:150px;max-height:80px;border-radius:10px">` : '';
+  return `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escH(nom)} en el celular</title><style>
+body{margin:0;background:#000;color:#f3f4f6;font:16px/1.5 system-ui,Segoe UI,sans-serif;padding:24px}main{max-width:720px;margin:0 auto;display:flex;flex-direction:column;gap:18px}
+h1{font-size:26px;margin:6px 0 0}h2{font-size:18px;margin:0 0 6px}.c{background:#101115;border:1px solid #272932;border-radius:14px;padding:18px}.qr{background:#fff;border-radius:12px;padding:8px;width:240px;max-width:100%}.qr svg{width:100%;height:auto;display:block}
+code{background:#1c1e24;padding:2px 8px;border-radius:6px;font-size:17px}.m{color:#a0a4b0;font-size:14px}ol,ul{margin:6px 0 0;padding-left:20px}li{margin:4px 0}a{color:#ff4fa3}</style></head><body><main>
+<div>${logo}<h1>${escH(nom)}</h1><div class="m">Software de ventas, inventario y contabilidad</div></div>
+<div class="c"><h2>Instalar en el celular</h2><div style="display:flex;gap:20px;flex-wrap:wrap;align-items:center"><div class="qr">${svg}</div><div style="flex:1;min-width:220px">Con el celular conectado a la misma red Wi‑Fi, escanea el código o escribe:<br><br><code>${escH(base)}</code><ol><li>Android (Chrome): menú ⋮ → <b>Agregar a la pantalla principal</b>.</li><li>iPhone (Safari): botón compartir → <b>Agregar a inicio</b>.</li></ol></div></div>
+<p class="m">El ícono y el nombre son los de tu empresa. Para que el celular lo instale como aplicación completa (y para notificaciones) hace falta https con un dominio; por IP funciona como acceso directo en pantalla completa.</p></div>
+<div class="c"><h2>Dirección y puerto recomendados</h2>${rec ? `<p style="margin:0">Usa <code>${escH(rec.ip)}</code> con el puerto <code>${port}</code> (${escH(rec.nombre)}).</p>` : '<p style="margin:0">No se encontró una red. Conecta este equipo a la red o al Wi‑Fi.</p>'}
+<ul><li>Todos los equipos entran por <code>${escH(base)}</code>, o con el programa Cliente.</li><li><b>Fija esa IP</b> para este equipo (en el router, "reservar IP" / DHCP estático) para que no cambie al reiniciar.</li><li>El puerto ${port} debe estar permitido en el firewall (el instalador de Windows lo abre).</li>${d.length > 1 ? `<li>Otras direcciones de este equipo: ${d.slice(1).map(x => `<code>${escH(x.ip)}</code> (${escH(x.nombre)})`).join(', ')}</li>` : ''}</ul></div></main></body></html>`;
+}
+
 /* ---- servidor ---- */
 const tlsOpts = opt('cert') && opt('key') ? { tls: { cert: Bun.file(opt('cert')), key: Bun.file(opt('key')) } } : {};
 const clientIp = (req: Request, srv: any) => srv.requestIP(req)?.address || 'x';
 const server = Bun.serve({
-  port: PORT, hostname: '0.0.0.0', maxRequestBodySize: 60 * 1024 * 1024, ...tlsOpts,
+  port: PORT, hostname: BIND, maxRequestBodySize: 60 * 1024 * 1024, ...tlsOpts,
   async fetch(req, srv) {
     const u = new URL(req.url), p = u.pathname;
     try {
       if (p === '/' || p === '/index.html' || p === '/pg' || p === '/pg/') return T(appHtml, 'text/html');
       if (p === '/sw.js') return T(swJs, 'application/javascript');
-      if (p === '/manifest.webmanifest') return T(manifest, 'application/manifest+json');
+      if (p === '/manifest.webmanifest') return new Response(manifestDin(), { headers: { 'content-type': 'application/manifest+json', 'cache-control': 'no-cache' } });
+      if (p === '/celular' || p === '/celular/') return T(paginaCelular(u.hostname + ':' + PORT, PORT, tlsOpts.tls ? 'https' : 'http'), 'text/html');
       if (p === '/version.json') return J({ v: VERSION });
-      if (p === '/icon-192.png') return new Response(Bun.file(icon192));
-      if (p === '/icon-512.png') return new Response(Bun.file(icon512));
-      if (p === '/icon-180.png') return new Response(Bun.file(icon180));
+      if (p === '/icon-192.png') return iconoDin('i192', icon192);
+      if (p === '/icon-512.png') return iconoDin('i512', icon512);
+      if (p === '/icon-180.png') return iconoDin('i180', icon180);
       if (p === '/salud') return J({ ok: true, version: VERSION });
       if (p === '/auth/v1/token' && req.method === 'POST') {
         const ip = clientIp(req, srv); if (locked(ip)) return J({ msg: 'Demasiados intentos. Espera 5 minutos.' }, 429);
@@ -179,6 +236,5 @@ const server = Bun.serve({
     } catch (e: any) { console.log('Error:', e.message); return J({ message: 'Error interno' }, 500); }
   }
 });
-const ips = Object.values(networkInterfaces()).flat().filter((x: any) => x && x.family === 'IPv4' && !x.internal).map((x: any) => x.address);
-const sch = tlsOpts.tls ? 'https' : 'http';
-console.log(`Prixma Art ${VERSION} en marcha.\nEntra desde:  ${sch}://localhost:${server.port}` + ips.map(i => `\n              ${sch}://${i}:${server.port}`).join('') + `\nDatos en:     ${DATA}\nPara detenerlo: Ctrl+C`);
+const sch = tlsOpts.tls ? 'https' : 'http', dirs = direcciones().filter(x => BIND === '0.0.0.0' || x.ip === BIND), rec = dirs[0];
+console.log(`Prixma Art ${VERSION} · Software de ventas, inventario y contabilidad\nEn marcha.\n\nEntra desde este equipo:  ${sch}://${BIND === '0.0.0.0' ? 'localhost' : BIND}:${server.port}` + (rec ? `\n\nDIRECCIÓN RECOMENDADA para los demás equipos y celulares:\n     ${sch}://${rec.ip}:${server.port}\n     (fija esa IP en tu router para que no cambie)` : '\n\nNo se encontró red: conecta este equipo a la red.') + (dirs.length > 1 ? '\n\nOtras direcciones:' + dirs.slice(1).map(x => `\n     ${sch}://${x.ip}:${server.port}  (${x.nombre})`).join('') : '') + `\n\nApp para celular con QR:  ${sch}://${BIND === '0.0.0.0' ? 'localhost' : BIND}:${server.port}/celular\nDatos en:  ${DATA}\nPara detenerlo: Ctrl+C`);

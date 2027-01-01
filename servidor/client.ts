@@ -17,7 +17,8 @@ function ayuda() {
 Uso:
   prixma-cliente                      Abre la app (la primera vez pide la dirección del servidor)
   prixma-cliente --servidor URL       Guarda la dirección del servidor y abre (ej. 192.168.1.10:8080)
-  prixma-cliente --cambiar            Vuelve a pedir la dirección del servidor
+  prixma-cliente --cambiar            Vuelve a pedir la IP y el puerto del servidor
+  prixma-cliente --ip 192.168.1.10 --puerto 8080   Guarda la IP y el puerto del servidor y abre
   prixma-cliente --instalar           Crea el acceso directo en el escritorio
   prixma-cliente --version`);
 }
@@ -86,7 +87,7 @@ if (has('version')) { console.log(VERSION); process.exit(0); }
 if (has('instalar')) instalarAcceso();
 
 let url = leer().url || null;
-const dado = opt('servidor');
+const dado = opt('servidor') || (opt('ip') ? `${opt('ip')}:${opt('puerto') || '8080'}` : null);
 if (dado) { const u = normalizar(dado); if (!u) { console.log('Dirección no válida.'); process.exit(1); } if ((await probar(u)) === null) console.log('Aviso: no se pudo verificar el servidor ahora; se guardó igual.'); guardar(u); url = u; }
 else if (has('cambiar') || !url) url = await elegirServidor(url || undefined);
 else if ((await probar(url)) === null) {

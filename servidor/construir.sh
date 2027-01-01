@@ -11,6 +11,7 @@ open('app.html','w',encoding='utf8').write(s)
 PY
 sed "s/__APP_VER__/$VER/" server.ts > server.build.ts
 sed "s/__APP_VER__/$VER/" client.ts > client.build.ts
+bun install
 mkdir -p dist
 for T in linux-x64 windows-x64 linux-arm64; do
   X=; [ "$T" = windows-x64 ] && X=.exe

@@ -1,4 +1,8 @@
 PRIXMA ART - CLIENTE
+Software de ventas, inventario y contabilidad
+En Windows lo más fácil es "Prixma-Cliente-Setup.exe": pide la dirección del servidor (ej. 192.168.1.10:8080) y crea el acceso directo.
+
+PRIXMA ART - CLIENTE
 ====================
 Programa pequeño para las computadoras de caja/oficina. Abre Prixma Art en su propia ventana conectado al servidor.
 
