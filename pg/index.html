@@ -422,7 +422,7 @@ const ACCESS = {
   inicio: ['admin', 'contador', 'vendedor', 'colaborador'], ordenes: ['colaborador'], resumen: ['admin', 'contador', 'vendedor'], ventas: ['admin', 'contador', 'vendedor'], facturas: ['admin', 'contador', 'vendedor'], cotizaciones: ['admin', 'contador', 'vendedor'], solicitudes: ['admin', 'contador', 'vendedor'], recurrentes: ['admin', 'contador'],
   notas: ['admin', 'contador'], clientes: ['admin', 'contador', 'vendedor'], inventario: ['admin', 'contador', 'vendedor'],
   compras: ['admin', 'contador'], compemp: ['admin', 'contador'], caja: ['admin', 'contador'], contabilidad: ['admin', 'contador'], analisis: ['admin', 'contador'],
-  usuarios: ['admin'], config: ['admin'], respaldo: ['admin'], software: ['admin']
+  calculadora: ['admin', 'contador', 'vendedor'], usuarios: ['admin'], config: ['admin'], respaldo: ['admin'], software: ['admin']
 };
 const can = v => !!S.user && (ACCESS[v] || []).includes(S.user.rol);
 const canEditInv = () => S.user && ['admin', 'contador'].includes(S.user.rol);
@@ -581,8 +581,110 @@ async function iconsSync() {
     await Store.put('settings', 'icons', { key, n: Date.now(), i192: iconoCuadrado(img, 192), i512: iconoCuadrado(img, 512), i180: iconoCuadrado(img, 180) });
   } catch (e) { } finally { S.iconBusy = false; }
 }
+
+/* ===== Conectar con Google (respaldos en Drive): tú eliges cuándo ===== */
+const GB_SCOPE = 'https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/userinfo.email';
+const gbOn = () => !inArtifact && !(Store.db && Store.db.constructor && Store.db.constructor.name === 'DriveDB');
+const gbClient = () => String(cfg().gClientId || '').trim() || (typeof GD !== 'undefined' && GD.clientId && !/PEGA_AQUI/.test(GD.clientId) ? GD.clientId : '');
+const gbLive = () => S.gb && S.gb.token && Date.now() < S.gb.exp;
+function gbConectar() {
+  const id = gbClient(); if (!id) return Promise.reject(new Error('Falta el ID de cliente de Google. Pégalo abajo, en «ID de cliente de Google», y guárdalo.'));
+  return loadGIS().then(() => new Promise((res, rej) => {
+    const c = google.accounts.oauth2.initTokenClient({ client_id: id, scope: GB_SCOPE,
+      callback: async r => {
+        if (!r || !r.access_token) return rej(new Error((r && (r.error_description || r.error)) || 'No se completó el inicio de sesión con Google.'));
+        S.gb = { token: r.access_token, exp: Date.now() + (r.expires_in || 3600) * 1000 - 60000, email: '' };
+        try { const u = await (await fetch('https://www.googleapis.com/oauth2/v3/userinfo', { headers: { Authorization: 'Bearer ' + r.access_token } })).json(); S.gb.email = u.email || ''; } catch (e) { }
+        res(S.gb);
+      },
+      error_callback: e => rej(new Error(e && e.type === 'popup_closed' ? 'Cerraste la ventana de Google sin conectar.' : 'No se pudo abrir el inicio de sesión de Google. Revisa que el origen de esta dirección esté autorizado para tu ID de cliente.')) });
+    c.requestAccessToken({ prompt: S.gb && S.gb.email ? '' : 'select_account' });
+  }));
+}
+function gbDesconectar() { try { if (S.gb && S.gb.token && window.google && google.accounts) google.accounts.oauth2.revoke(S.gb.token, () => { }); } catch (e) { } S.gb = null; }
+async function gbApi(path, o = {}) {
+  if (!gbLive()) await gbConectar();
+  const r = await fetch(path, Object.assign({}, o, { headers: Object.assign({ Authorization: 'Bearer ' + S.gb.token }, o.headers || {}) }));
+  if (!r.ok) { let m = ''; try { m = (await r.json()).error.message; } catch (e) { } throw new Error('Google Drive: ' + (m || r.status)); }
+  return r.json();
+}
+async function gbCarpeta() {
+  const m = Store.col('settings').main || {}, nom = 'Respaldos ' + (cfg().empresa || 'Prixma Art');
+  if (m.gFolder) { try { const f = await gbApi('https://www.googleapis.com/drive/v3/files/' + m.gFolder + '?fields=id,trashed'); if (f && f.id && !f.trashed) return f.id; } catch (e) { } }
+  const q = encodeURIComponent(`name='${nom.replace(/'/g, "\\'")}' and mimeType='application/vnd.google-apps.folder' and trashed=false`);
+  const l = await gbApi('https://www.googleapis.com/drive/v3/files?q=' + q + '&fields=files(id)');
+  let id = l.files && l.files[0] && l.files[0].id;
+  if (!id) { const c = await gbApi('https://www.googleapis.com/drive/v3/files?fields=id', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: nom, mimeType: 'application/vnd.google-apps.folder' }) }); id = c.id; }
+  await Store.put('settings', 'main', Object.assign({}, Store.col('settings').main || {}, { gFolder: id })); return id;
+}
+async function gbRespaldar() {
+  const out = { app: 'prixma', version: 1, exportado: new Date().toISOString(), data: {} }; COLS.filter(c => c !== 'locks').forEach(c => { out.data[c] = Store.col(c); });
+  const folder = await gbCarpeta(), nm = `respaldo-${today()}-${new Date().toTimeString().slice(0, 5).replace(':', '')}.json`, b = 'pxg' + uid();
+  const body = `--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({ name: nm, parents: [folder] })}\r\n--${b}\r\nContent-Type: application/json\r\n\r\n${JSON.stringify(out)}\r\n--${b}--`;
+  const f = await gbApi('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name', { method: 'POST', headers: { 'Content-Type': 'multipart/related; boundary=' + b }, body });
+  await Store.put('settings', 'gdrive', { fecha: today(), hora: Date.now(), archivo: nm, email: (S.gb && S.gb.email) || '' });
+  return f;
+}
+function gbCard() {
+  if (!gbOn()) return '';
+  const c = cfg(), g = Store.col('settings').gdrive || {}, live = gbLive();
+  return `<div class="card" style="display:flex;flex-direction:column;gap:12px" id="gbcard"><h2>Copia en Google Drive</h2>
+  <p class="muted" style="margin:0">Guarda una copia completa de tus datos en tu Google Drive cuando tú quieras. Inicias sesión en la ventana de Google: este programa nunca ve ni guarda tu contraseña, y solo puede ver los archivos que él mismo crea.</p>
+  <div>${live ? badge('Conectado' + (S.gb.email ? ' como ' + S.gb.email : ''), 'good') : badge('Sin conectar', '')}${g.fecha ? `<span class="muted small" style="margin-left:8px">Última copia: ${fmtDate(g.fecha)}${g.archivo ? ' · ' + esc(g.archivo) : ''}</span>` : ''}</div>
+  <div class="actions"><button class="btn${live ? '' : ' pri'}" data-act="gbConectar">${live ? 'Cambiar de cuenta de Google' : 'Conectar con Google'}</button><button class="btn pri" data-act="gbRespaldar">${live ? 'Guardar copia en Drive ahora' : 'Conectar y guardar copia ahora'}</button>${live ? '<button class="btn" data-act="gbDesconectar">Desconectar</button>' : ''}</div>
+  <div class="grid">${F('¿Cuándo conectarte?', 'gModo', c.gModo || 'manual', { type: 'select', opts: [['manual', 'Solo cuando yo pulse Conectar'], ['recordar', 'Recordármelo al abrir si hoy no hay copia en Drive']] })}${F('ID de cliente de Google (opcional)', 'gClientId', c.gClientId || '', { ph: 'xxxx.apps.googleusercontent.com' })}</div>
+  <div><button class="btn sm" data-act="gbGuardar">Guardar estas opciones</button></div>
+  <p class="muted small" style="margin:0">Si usas tu propia instalación, crea un «ID de cliente OAuth» de tipo Aplicación web en console.cloud.google.com y autoriza la dirección desde la que abres el programa. Google solo acepta https o http://localhost, no una IP como 192.168.1.10.</p></div>`;
+}
+/* Recordatorio (solo si lo elegiste): una vez por sesión, si hoy aún no hay copia */
+function gbRecordar() {
+  if (!gbOn() || S.gbAsked || !S.user || S.user.rol !== 'admin' || cfg().gModo !== 'recordar') return;
+  if ((Store.col('settings').gdrive || {}).fecha === today()) return; S.gbAsked = true;
+  const d = document.createElement('div'); d.id = 'gbbar'; d.style.cssText = 'position:fixed;left:12px;right:12px;bottom:12px;z-index:85;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px 14px;display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;box-shadow:var(--shadow)';
+  d.innerHTML = '<span>Hoy todavía no hay copia de seguridad en Google Drive.</span><span style="display:flex;gap:8px"><button type="button" class="btn sm pri" id="gbYes">Conectar y guardar copia</button><button type="button" class="btn sm" id="gbNo">Ahora no</button></span>';
+  document.body.appendChild(d); document.getElementById('gbNo').onclick = () => d.remove();
+  document.getElementById('gbYes').onclick = async () => { d.remove(); try { const f = await gbRespaldar(); toast('Copia guardada en tu Drive: ' + f.name); } catch (e) { toast(e.message, 'bad'); } };
+}
+
+/* ===== Calculadora de costos y cobro (imprenta) ===== */
+const CALC_TIPOS0 = [{ id: 't1', nombre: 'Rótulos y banners', pct: 100 }, { id: 't2', nombre: 'Vinil adhesivo y stickers', pct: 120 }, { id: 't3', nombre: 'Tarjetas, volantes y papelería', pct: 150 }, { id: 't4', nombre: 'Impresión en gran formato', pct: 100 }, { id: 't5', nombre: 'Otro trabajo', pct: 80 }];
+const calcTipos = () => { const d = Store.col('settings').calcTipos; return d && Array.isArray(d.lista) && d.lista.length ? d.lista : CALC_TIPOS0; };
+const CALC_U = { cm: ['cm', .01], m: ['m', 1], in: ['pulgadas', .0254] };
+function calcNuevo() { const t = calcTipos()[0]; return { desc: '', tipo: t.id, cant: 1, ancho: '', alto: '', unidad: 'cm', modo: 'area', matNom: '', pAncho: '', pLargo: '', pCosto: '', uCosto: '', uUso: 1, desp: 10, consumo: '', otros: [{ n: 'Tinta', v: '' }, { n: 'Mano de obra', v: '' }], pct: t.pct, precio: '', itbms: false }; }
+const calcS = () => S.calc || (S.calc = calcNuevo());
+function calcCalc(c) {
+  const n = x => { const v = Number(String(x).replace(',', '.')); return isFinite(v) && v > 0 ? v : 0; };
+  const k = (CALC_U[c.unidad] || CALC_U.cm)[1], cant = Math.max(1, Math.round(n(c.cant)) || 1), w = n(c.ancho) * k, h = n(c.alto) * k, area = w * h, desp = Math.max(0, Number(c.desp) || 0);
+  let costoU = 0, consumo = 0, unidad = 'm²', costoMat = 0, costoM2 = 0;
+  if (c.modo === 'area') { const pa = n(c.pAncho) * .01 * n(c.pLargo) * .01; costoM2 = pa > 0 ? n(c.pCosto) / pa : 0; costoU = costoM2; consumo = n(c.consumo) > 0 ? n(c.consumo) : area * cant * (1 + desp / 100); }
+  else { unidad = 'unidades'; costoU = n(c.uCosto); consumo = n(c.consumo) > 0 ? n(c.consumo) : n(c.uUso) * cant * (1 + desp / 100); }
+  costoMat = r2(consumo * costoU);
+  const otros = r2((c.otros || []).reduce((a, o) => a + n(o.v), 0)), costo = r2(costoMat + otros), pct = Number(c.pct) || 0;
+  const sug = r2(costo * (1 + pct / 100)), precio = n(c.precio) > 0 ? r2(n(c.precio)) : sug, gan = r2(precio - costo);
+  const tasa = c.itbms ? num(cfg().itbms) : 0, itbms = r2(precio * tasa / 100);
+  return { cant, area, consumo, unidad, costoU, costoM2, costoMat, otros, costo, costoPz: r2(costo / cant), sug, precio, precioPz: r2(precio / cant), gan, pctReal: costo > 0 ? gan / costo * 100 : 0, margen: precio > 0 ? gan / precio * 100 : 0, itbms, total: r2(precio + itbms), manual: n(c.precio) > 0, ok: costo > 0 && area > 0 || (c.modo !== 'area' && costo > 0) };
+}
+const pc1 = v => (Math.round(v * 10) / 10).toLocaleString('es-PA', { maximumFractionDigits: 1 }) + ' %';
+function calcRes() {
+  const c = calcS(), r = calcCalc(c); if (!r.costo) return `<div class="muted">Escribe el tamaño, el costo del material y lo que se consume para ver cuánto cobrar.</div>`;
+  const perd = r.precio < r.costo;
+  return `<div class="tiles"><div class="tile"><span>Costo total del trabajo</span><b>${money(r.costo)}</b><small>${money(r.costoPz)} por pieza</small></div><div class="tile"><span>Precio sugerido (+${pc1(Number(c.pct) || 0)})</span><b>${money(r.sug)}</b><small>${money(r2(r.sug / r.cant))} por pieza</small></div><div class="tile"><span>${r.manual ? 'Precio que vas a cobrar' : 'Vas a cobrar'}</span><b>${money(r.precio)}</b><small>${money(r.precioPz)} por pieza${r.itbms ? ' · total con ITBMS ' + money(r.total) : ''}</small></div><div class="tile"><span>Ganancia</span><b style="color:${perd ? 'var(--bad)' : 'var(--good)'}">${money(r.gan)}</b><small>${pc1(r.pctReal)} sobre el costo · ${pc1(r.margen)} de la venta</small></div></div>
+  ${perd ? '<p class="err" style="margin:10px 0 0">Con ese precio pierdes dinero: el costo es mayor que lo que cobras.</p>' : ''}
+  <div class="tw" style="margin-top:12px"><table><tbody><tr><td>Área de cada pieza</td><td class="n">${(Math.round(r.area * 10000) / 10000).toLocaleString('es-PA')} m²</td></tr><tr><td>Material que se consume${(Number(c.desp) || 0) > 0 && !Number(c.consumo) ? ` (incluye ${Number(c.desp)} % de desperdicio)` : ''}</td><td class="n">${(Math.round(r.consumo * 1000) / 1000).toLocaleString('es-PA')} ${r.unidad}</td></tr><tr><td>Costo del material${c.modo === 'area' && r.costoM2 ? ` (${money(r.costoM2)} por m²)` : ''}</td><td class="n">${money(r.costoMat)}</td></tr><tr><td>Otros costos</td><td class="n">${money(r.otros)}</td></tr></tbody></table></div>`;
+}
+function calcSet(t) {
+  const c = calcS(), k = t.dataset.calc;
+  if (k.startsWith('otroN')) c.otros[+k.slice(5)].n = t.value; else if (k.startsWith('otroV')) c.otros[+k.slice(5)].v = t.value;
+  else if (t.type === 'checkbox') c[k] = t.checked; else c[k] = t.value;
+  if (k === 'tipo') { const tp = calcTipos().find(x => x.id === t.value); if (tp) { c.pct = tp.pct; const el = document.getElementById('c_pct'); if (el) el.value = tp.pct; } }
+  if (k === 'inv') { const pr = Store.col('productos')[t.value]; if (pr) { c.uCosto = num(pr.costo); c.matNom = pr.nombre; } render(); return; }
+  if (k === 'modo' || k === 'unidad') { render(); return; }
+  const r = document.getElementById('calcres'); if (r) r.innerHTML = calcRes();
+}
+const ci = (lab, k, v, o = {}) => `<label class="f ${o.cls || ''}"><span>${lab}</span><input id="c_${k}" data-calc="${k}" type="${o.type || 'text'}" ${o.type === 'number' ? 'step="any" min="0" inputmode="decimal"' : ''} value="${esc(v)}" ${o.ph ? `placeholder="${esc(o.ph)}"` : ''}></label>`;
+function calcTipoGuardar(lista) { return Store.put('settings', 'calcTipos', { lista }); }
 /* ============ cascarón ============ */
-const NAV = [['Ventas', [['inicio', 'Inicio'], ['resumen', 'Resumen'], ['ventas', 'Reporte de ventas'], ['facturas', 'Facturas'], ['recurrentes', 'Facturas recurrentes'], ['cotizaciones', 'Cotizaciones'], ['solicitudes', 'Cotización en línea'], ['notas', 'Notas de crédito'], ['clientes', 'Clientes']]],
+const NAV = [['Ventas', [['inicio', 'Inicio'], ['resumen', 'Resumen'], ['ventas', 'Reporte de ventas'], ['facturas', 'Facturas'], ['recurrentes', 'Facturas recurrentes'], ['cotizaciones', 'Cotizaciones'], ['calculadora', 'Calculadora de costos'], ['solicitudes', 'Cotización en línea'], ['notas', 'Notas de crédito'], ['clientes', 'Clientes']]],
 ['Inventario', [['inventario', 'Inventario'], ['compras', 'Compras e insumos'], ['compemp', 'Compras de la empresa']]],
 ['Finanzas', [['caja', 'Caja menuda'], ['contabilidad', 'Contabilidad'], ['analisis', 'Análisis financiero']]],
 ['Producción', [['ordenes', 'Órdenes de trabajo']]],
@@ -626,14 +728,14 @@ function render() {
   if (!can(S.view)) S.view = 'inicio';
   const c = cfg();
   const nav = NAV.map(([g, items]) => { const its = items.filter(([v]) => can(v)); if (!its.length) return ''; const op = navAbierto(g, its); return `<details class="ng" data-g="${esc(g)}"${op ? ' open' : ''}><summary>${g}<small>${its.length}</small></summary>` + its.map(([v, t]) => `<button type="button" data-act="go" data-v="${v}" ${S.view === v ? 'aria-current="page"' : ''}>${t}</button>`).join('') + '</details>'; }).join('');
-  if (S.view === 'inicio') { root.innerHTML = VIEWS.inicio(); S.drawn = 'app'; setTimeout(iconsSync, 1200); try { document.title = c.empresa || 'Prixma Art'; } catch (e) { } setTimeout(autoBackup, 1500); setTimeout(moverVencidas, 3500); return; }
+  if (S.view === 'inicio') { root.innerHTML = VIEWS.inicio(); S.drawn = 'app'; setTimeout(gbRecordar, 2500); setTimeout(iconsSync, 1200); try { document.title = c.empresa || 'Prixma Art'; } catch (e) { } setTimeout(autoBackup, 1500); setTimeout(moverVencidas, 3500); return; }
   const vt = (NAV.flatMap(g => g[1]).find(x => x[0] === S.view) || [0, ''])[1];
   root.innerHTML = `<div class="app${S.menuOpen ? ' menu-open' : ''}${sideOff() ? ' side-off' : ''}"><div class="mbar">${vistaBtn()}<button type="button" class="btn" data-act="menu" aria-label="Abrir menú">☰</button><b>${esc(vt)}</b><button type="button" class="btn sm" data-act="go" data-v="inicio">Inicio</button></div><div class="scrim" data-act="menu"></div><aside class="side"><div class="vside">${vistaBtn()}<button type="button" class="btn sm sideoff" data-act="sideToggle" title="Ocultar el menú lateral" aria-label="Ocultar el menú lateral">⇤</button></div><div style="display:flex;flex-direction:column;gap:8px">${logoImg('logo-side')}<div class="brand" style="padding:0 4px"><div><b>${esc(c.sistema)}</b><small>${esc(c.empresa)}</small></div></div></div>
   <nav class="nav" aria-label="Secciones">${nav}</nav>
   <div class="who"><div><b>${esc(S.user.nombre)}</b>${ROLES[S.user.rol]}</div><div class="row"><button type="button" data-act="myPw">Contraseña</button>${instBtn('')}<button type="button" data-act="logout">Salir</button></div>
   <span class="net ${Store.db ? '' : 'loc'}">${Store.db ? 'En línea · compartido' : 'Local · solo este equipo'}</span>${S.noPersist ? '<span class="small" style="color:var(--p2)">No se puede guardar en este navegador.</span>' : ''}${S.slow ? '<span class="small" style="color:var(--p2)">Conexión lenta: los datos pueden estar desactualizados.</span>' : ''}</div></aside>
   <main class="main" id="main">${VIEWS[S.view]()}</main></div>`;
-  S.drawn = 'app'; setTimeout(iconsSync, 1200); try { document.title = c.empresa || 'Prixma Art'; } catch (e) { }
+  S.drawn = 'app'; setTimeout(gbRecordar, 2500); setTimeout(iconsSync, 1200); try { document.title = c.empresa || 'Prixma Art'; } catch (e) { }
   if (AFTER[S.view]) AFTER[S.view]();
 }
 const head = (t, sub, actions = '') => `<div class="top"><div><h1>${t}</h1>${sub ? `<div class="sub">${sub}</div>` : ''}</div><div class="actions">${actions}</div></div>`;
@@ -1105,7 +1207,7 @@ VIEWS.resumen = () => {
 };
 
 /* ---- Inicio limpio: logo y botones ---- */
-const HOME = [['ordenes', 'Órdenes de trabajo', 'Trabajos por hacer (sin precios)', 'var(--p1)'], ['facturas', 'Facturas', 'Emitir y consultar', 'var(--p1)'], ['cotizaciones', 'Cotizaciones', 'Presupuestos para clientes', 'var(--p1)'], ['solicitudes', 'Cotización en línea', 'Pedidos de tus clientes por internet', 'var(--p1)'], ['cotizaciones', 'Órdenes de trabajo y proceso', 'Sin precios y con precios', 'var(--p1)', 'orden'], ['notas', 'Notas de crédito', 'Devoluciones y ajustes', 'var(--p1)'], ['clientes', 'Clientes', 'Cédula, RUC y historial', 'var(--p4)'],
+const HOME = [['ordenes', 'Órdenes de trabajo', 'Trabajos por hacer (sin precios)', 'var(--p1)'], ['facturas', 'Facturas', 'Emitir y consultar', 'var(--p1)'], ['cotizaciones', 'Cotizaciones', 'Presupuestos para clientes', 'var(--p1)'], ['calculadora', 'Calculadora de costos', 'Cuánto cobrar por cada trabajo', 'var(--p1)'], ['solicitudes', 'Cotización en línea', 'Pedidos de tus clientes por internet', 'var(--p1)'], ['cotizaciones', 'Órdenes de trabajo y proceso', 'Sin precios y con precios', 'var(--p1)', 'orden'], ['notas', 'Notas de crédito', 'Devoluciones y ajustes', 'var(--p1)'], ['clientes', 'Clientes', 'Cédula, RUC y historial', 'var(--p4)'],
 ['inventario', 'Inventario', 'Agregar y ver existencias', 'var(--p3)'], ['compras', 'Compras e insumos', 'Proveedores y compras', 'var(--p3)'], ['compemp', 'Compras de la empresa', 'Facturas con foto para imprimir', 'var(--p3)'], ['caja', 'Caja menuda', 'Ingresos y gastos', 'var(--p2)'], ['contabilidad', 'Contabilidad', 'Diario, mayor y balances', 'var(--p2)'], ['analisis', 'Análisis financiero', 'Resultados, flujo, ITBMS y cierres', 'var(--p2)'],
 ['resumen', 'Resumen', 'Ventas del mes y alertas', 'var(--p4)'], ['ventas', 'Reporte de ventas', 'Ventas, clientes y comisiones', 'var(--p4)'], ['usuarios', 'Usuarios', 'Crear y administrar accesos', 'var(--accent)'], ['software', 'Software', 'Descargar servidor y cliente', 'var(--accent)'], ['config', 'Configuración', 'Nombre, ITBMS y datos', 'var(--accent)'], ['respaldo', 'Respaldo', 'Copia y migración', 'var(--accent)']];
 VIEWS.ordenes = () => `${head('Órdenes de trabajo', 'Trabajos pendientes: solo cantidades y descripción, sin precios')}<div id="list">${LISTS.ordenes()}</div>`;
@@ -2308,9 +2410,28 @@ AFTER.config = () => {
   $('#logoreset').addEventListener('click', async () => { try { await Store.put('settings', 'main', Object.assign({}, Store.col('settings').main || {}, { logo: '', logoR: 0 })); toast('Logo original restaurado'); } catch (er) { toast(er.message, 'bad'); } });
   $('#cfgf').addEventListener('submit', async e => { e.preventDefault(); const f = e.target; const d = Object.fromEntries(new FormData(f)); d.stockNegativo = f.querySelector('[name=stockNegativo]').checked; d.ingresoAlCobrar = f.querySelector('[name=ingresoAlCobrar]').checked; d.driveAuto = f.querySelector('[name=driveAuto]').checked; d.itbms = num(d.itbms); d.fondoCaja = num(d.fondoCaja); d.gastoGenPct = num(d.gastoGenPct); d.minutosInactividad = Math.max(0, Math.round(num(d.minutosInactividad))); try { await Store.put('settings', 'main', Object.assign({}, Store.col('settings').main || {}, d)); toast('Configuración guardada'); } catch (er) { toast(er.message, 'bad'); } }); };
 
+VIEWS.calculadora = () => {
+  const c = calcS(), edT = S.user.rol !== 'vendedor', prods = vals('productos').filter(p => p.tipo !== 'servicio' && p.activo !== false && num(p.costo) > 0).sort((a, b) => a.nombre.localeCompare(b.nombre));
+  const guard = Object.entries(Store.col('settings')).filter(([id]) => id.startsWith('calc_')).map(([id, x]) => Object.assign({}, x, { id })).sort((a, b) => (b.ts || 0) - (a.ts || 0));
+  const sel = (k, v, opts) => `<label class="f"><span>${opts.lab}</span><select data-calc="${k}" id="c_${k}">${opts.list.map(([a, b]) => `<option value="${esc(a)}" ${String(a) === String(v) ? 'selected' : ''}>${esc(b)}</option>`).join('')}</select></label>`;
+  return `${head('Calculadora de costos y cobro', 'Calcula cuánto cuesta un trabajo y cuánto cobrar al cliente', `<button class="btn" data-act="calcNuevo">Limpiar</button>`)}
+  <div class="card" style="display:flex;flex-direction:column;gap:14px"><h2>El trabajo</h2><div class="grid">${ci('Descripción del trabajo', 'desc', c.desc, { ph: 'Ej. Banner 2 × 1 m con ojetes', cls: 'wide' })}${sel('tipo', c.tipo, { lab: 'Tipo de trabajo (define el % de ganancia)', list: calcTipos().map(t => [t.id, `${t.nombre} · ${t.pct} %`]) })}${ci('Cantidad de piezas', 'cant', c.cant, { type: 'number' })}${ci('Ancho de cada pieza', 'ancho', c.ancho, { type: 'number' })}${ci('Alto de cada pieza', 'alto', c.alto, { type: 'number' })}${sel('unidad', c.unidad, { lab: 'Medida', list: Object.entries(CALC_U).map(([k, v]) => [k, v[0]]) })}</div>
+  <h2>Material</h2><div class="grid">${sel('modo', c.modo, { lab: 'Cómo compras el material', list: [['area', 'Por área (rollo, pliego o lámina)'], ['unidad', 'Por unidad (pieza, hoja, paquete)']] })}${ci('Nombre del material', 'matNom', c.matNom, { ph: 'Ej. Lona frontlit' })}
+  ${c.modo === 'area' ? `${ci('Ancho del rollo o pliego (cm)', 'pAncho', c.pAncho, { type: 'number' })}${ci('Largo del rollo o pliego (cm)', 'pLargo', c.pLargo, { type: 'number' })}${ci('Costo del rollo o pliego (B/.)', 'pCosto', c.pCosto, { type: 'number' })}`
+  : `${prods.length ? sel('inv', '', { lab: 'Tomar costo del inventario', list: [['', 'Escribir el costo a mano'], ...prods.map(p => [p.id, `${p.nombre} · ${money(p.costo)}`])] }) : ''}${ci('Costo por unidad (B/.)', 'uCosto', c.uCosto, { type: 'number' })}${ci('Unidades por pieza', 'uUso', c.uUso, { type: 'number' })}`}
+  ${ci('Desperdicio (%)', 'desp', c.desp, { type: 'number' })}${ci(`Material que vas a consumir (${c.modo === 'area' ? 'm²' : 'unidades'}) · déjalo vacío para calcularlo`, 'consumo', c.consumo, { type: 'number' })}</div>
+  <h2>Otros costos del trabajo</h2><div style="display:flex;flex-direction:column;gap:8px">${c.otros.map((o, i) => `<div class="grid" style="align-items:end">${ci('Concepto', 'otroN' + i, o.n)}${ci('Costo (B/.)', 'otroV' + i, o.v, { type: 'number' })}<div><button type="button" class="btn sm" data-act="calcDelOtro" data-i="${i}">Quitar</button></div></div>`).join('')}<div><button type="button" class="btn sm" data-act="calcAddOtro">Agregar otro costo</button></div></div>
+  <h2>Cobro</h2><div class="grid">${ci('Porcentaje de ganancia sobre el costo (%)', 'pct', c.pct, { type: 'number' })}${ci('Precio que vas a cobrar (B/.) · vacío = usar el sugerido', 'precio', c.precio, { type: 'number' })}${F('Sumar ITBMS (' + num(cfg().itbms) + ' %)', 'itbmsx', c.itbms, { type: 'check', cls: '' }).replace('<input ', '<input data-calc="itbms" ')}</div></div>
+  <div class="card" id="calcres" style="margin-top:12px">${calcRes()}</div>
+  <div class="actions" style="margin-top:12px"><button class="btn pri" data-act="calcGuardar">Guardar este cálculo</button><button class="btn" data-act="calcCot">Crear cotización con este precio</button></div>
+  ${edT ? `<div class="card" style="margin-top:14px"><h2>Porcentaje de ganancia por tipo de trabajo</h2><p class="muted small" style="margin:0 0 8px">Al elegir el tipo, la calculadora usa este porcentaje. Ejemplo: costo B/. 10 con 100 % cobra B/. 20.</p>${tableHTML([['Tipo de trabajo'], ['Ganancia %', 'n'], ['']], calcTipos().map(t => `<tr><td>${esc(t.nombre)}</td><td class="n">${t.pct} %</td><td class="acts"><button class="btn sm" data-act="calcTipoEd" data-id="${t.id}">Editar</button><button class="btn sm bad" data-act="calcTipoDel" data-id="${t.id}">Quitar</button></td></tr>`), '')}<div style="margin-top:8px"><button class="btn sm" data-act="calcTipoEd">Agregar tipo de trabajo</button></div></div>` : ''}
+  <div class="card" style="margin-top:14px"><h2>Cálculos guardados</h2>${tableHTML([['Fecha'], ['Trabajo'], ['Piezas', 'n'], ['Costo', 'n'], ['Precio', 'n'], ['Ganancia %', 'n'], ['']], guard.map(g => `<tr><td>${fmtDate(g.fecha)}</td><td><b>${esc(g.c.desc || 'Sin descripción')}</b><div class="muted small">${esc(g.c.matNom || '')}</div></td><td class="n">${g.r.cant}</td><td class="n">${money(g.r.costo)}</td><td class="n">${money(g.r.precio)}</td><td class="n">${pc1(g.r.pctReal)}</td><td class="acts"><button class="btn sm" data-act="calcAbrir" data-id="${g.id}">Abrir</button><button class="btn sm bad" data-act="calcBorrar" data-id="${g.id}">Eliminar</button></td></tr>`), 'Todavía no guardaste cálculos.')}</div>`;
+};
+
 /* ---- Respaldo ---- */
 VIEWS.respaldo = () => { const n = COLS.filter(c => c !== 'counters' && c !== 'locks').map(c => [c, Object.keys(Store.col(c)).length]);
   return `${head('Respaldo y migración', 'Lleva toda la información a otro lugar o recupérala cuando la necesites')}
+  ${gbCard()}
   <div class="card" style="display:flex;flex-direction:column;gap:12px"><h2>Descargar copia completa</h2><p class="muted" style="margin:0">Un archivo con clientes, inventario, documentos, usuarios, configuración y los contadores de numeración. Guárdalo en tu Google Drive, en la carpeta <b>prixma art base de datos</b>.</p><div><button class="btn pri" data-act="exportAll">Descargar respaldo (.json)</button></div></div>
   <div class="card" style="display:flex;flex-direction:column;gap:12px"><h2>Exportar como base de datos (SQL)</h2><p class="muted" style="margin:0">Un archivo .sql con tablas ordenadas (clientes, facturas y sus líneas, abonos, cotizaciones, órdenes, inventario, kardex, contabilidad…). Se abre en SQLite, PostgreSQL o MySQL, y sirve para llevar tus datos a otro sistema o hacer consultas propias. No incluye contraseñas, logo ni fotos.</p><div><button class="btn" data-act="exportSQL">Descargar base de datos (.sql)</button></div></div>
   <div class="card" style="display:flex;flex-direction:column;gap:12px"><h2>Restaurar o migrar</h2><p class="muted" style="margin:0">Carga un respaldo en este sistema. Los registros con el mismo identificador se sobrescriben y los demás se agregan; no se borra nada.</p><label class="f"><span>Archivo de respaldo</span><input type="file" id="impf" accept=".json,application/json"></label><div><button class="btn" data-act="importAll">Importar respaldo</button></div></div>
@@ -2771,7 +2892,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) noti
 setInterval(() => notifTick(false), 5 * 60 * 1000);
 Object.assign(A, { notif: () => notifModal(), notifProbar: async () => { if (!notifOK()) return; if (Notification.permission !== 'granted') { const r = await Notification.requestPermission(); if (r !== 'granted') return toast('Sin permiso del navegador para notificar', 'bad'); } const ok = await notifShow('Prixma Art', 'Así se verán tus avisos de pendientes.', { v: 'inicio', tab: '' }, 'prueba'); toast(ok ? 'Notificación enviada' : 'No se pudo mostrar la notificación', ok ? '' : 'bad'); } });
 /* ---- Versión del programa y actualización en línea ---- */
-const APP_VER = '2026.12.31.7';
+const APP_VER = '2026.12.31.8';
 const updOK = () => !inArtifact && (location.protocol === 'https:' || location.hostname === 'localhost') && !!window.fetch;
 let UPD = { nueva: '', ult: 0 };
 function updBar() {
@@ -2920,6 +3041,23 @@ A.homeMenu = () => {
 };
 { const _go3 = A.go; A.go = function () { const m = document.getElementById('hmenu'); if (m) m.remove(); return _go3.apply(this, arguments); }; }
 document.addEventListener('keydown', e => { if (e.key === 'Escape') { const m = document.getElementById('hmenu'); if (m) m.remove(); } });
+Object.assign(A, {
+  gbConectar: async () => { try { await gbConectar(); toast('Conectado con Google'); } catch (e) { toast(e.message, 'bad'); } S.drawn = ''; render(); },
+  gbDesconectar: () => { gbDesconectar(); toast('Desconectado de Google'); S.drawn = ''; render(); },
+  gbRespaldar: async () => { try { const f = await gbRespaldar(); toast('Copia guardada en tu Drive: ' + f.name); } catch (e) { toast(e.message, 'bad'); } S.drawn = ''; render(); },
+  gbGuardar: async () => { const m = Store.col('settings').main || {}; const v = n => { const el = document.getElementById('f_' + n); return el ? el.value.trim() : m[n]; }; try { await Store.put('settings', 'main', Object.assign({}, m, { gModo: v('gModo') || 'manual', gClientId: v('gClientId') || '' })); toast('Opciones guardadas'); } catch (e) { toast(e.message, 'bad'); } }
+});
+Object.assign(A, {
+  calcNuevo: () => { S.calc = calcNuevo(); render(); },
+  calcAddOtro: () => { calcS().otros.push({ n: '', v: '' }); render(); },
+  calcDelOtro: t => { calcS().otros.splice(+t.dataset.i, 1); render(); },
+  calcGuardar: async () => { const c = calcS(), r = calcCalc(c); if (!r.costo) return toast('Primero completa el tamaño y el costo del material.', 'bad'); await Store.put('settings', 'calc_' + uid(), { c: cl(c), r: { cant: r.cant, costo: r.costo, precio: r.precio, pctReal: r.pctReal }, fecha: today(), ts: Date.now(), usuario: S.user.usuario }); toast('Cálculo guardado'); },
+  calcAbrir: t => { const g = Store.col('settings')[t.dataset.id]; if (!g) return; S.calc = cl(g.c); render(); window.scrollTo(0, 0); },
+  calcBorrar: async t => { await Store.del('settings', t.dataset.id); toast('Cálculo eliminado'); },
+  calcCot: () => { const c = calcS(), r = calcCalc(c); if (!r.costo) return toast('Primero completa el cálculo.', 'bad'); const ln = Object.assign(blankLine(), { desc: c.desc || c.matNom || 'Trabajo', cant: r.cant, precio: r.precioPz, itbms: cfg().itbms }); S.editor = { kind: 'cotizacion', doc: newDoc('cotizacion', { lineas: [ln], descripcion: c.desc || '', sinItbms: !c.itbms }) }; S.view = 'cotizaciones'; render(); window.scrollTo(0, 0); },
+  calcTipoEd: t => { const id = t.dataset && t.dataset.id, cur = id ? calcTipos().find(x => x.id === id) : null; openModal(cur ? 'Editar tipo de trabajo' : 'Nuevo tipo de trabajo', `<div class="grid">${F('Nombre', 'nombre', cur ? cur.nombre : '', { req: 1 })}${F('Ganancia sobre el costo (%)', 'pct', cur ? cur.pct : 100, { type: 'number', step: 'any', min: 0, req: 1 })}</div>`, { onSave: async d => { const l = cl(calcTipos()), o = { id: cur ? cur.id : 't' + uid(), nombre: d.nombre.trim(), pct: Math.max(0, num(d.pct)) }; const i = l.findIndex(x => x.id === o.id); if (i >= 0) l[i] = o; else l.push(o); await calcTipoGuardar(l); } }); },
+  calcTipoDel: async t => { const l = calcTipos().filter(x => x.id !== t.dataset.id); if (!l.length) return toast('Debe quedar al menos un tipo de trabajo.', 'bad'); await calcTipoGuardar(l); const c = calcS(); if (c.tipo === t.dataset.id) { c.tipo = l[0].id; c.pct = l[0].pct; } }
+});
 document.addEventListener('click', async e => {
   const t = e.target.closest('[data-act]'); if (!t) return; const fn = A[t.dataset.act]; if (!fn) return;
   { const G = { cotEstadoSet: 'cotizaciones', cotRenovar: 'cotizaciones', cotEliminar: 'cotizaciones', cotFacturar: 'cotizaciones', markPaid: 'facturas', abono: 'facturas', setEtapa: 'facturas', delFac: 'facturas', delNc: 'notas' }; if (G[t.dataset.act] && t.dataset.id && busyDoc(G[t.dataset.act], t.dataset.id)) return; }
@@ -2929,6 +3067,7 @@ document.addEventListener('click', async e => {
 });
 function onField(e) {
   const t = e.target;
+  if (t.dataset && t.dataset.calc) { calcSet(t); return; }
   if (t.dataset && t.dataset.hold) { S.holdRender = true; return; }
   if (t.id === 'concFile' && e.type === 'change') { const f = t.files && t.files[0]; t.value = ''; concCargar(f).catch(er => toast(er.message || 'No se pudo cargar el extracto', 'bad')); return; }
   if (t.dataset && t.dataset.chg === 'anMes' && e.type === 'change') { if (/^\d{4}-\d{2}$/.test(t.value)) { S.anMes = t.value; S.holdRender = false; render(); } return; }
