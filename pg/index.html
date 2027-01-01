@@ -585,7 +585,7 @@ async function iconsSync() {
 /* ===== Conectar con Google (respaldos en Drive): tú eliges cuándo ===== */
 const GB_SCOPE = 'https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/userinfo.email';
 const gbOn = () => !inArtifact && !(Store.db && Store.db.constructor && Store.db.constructor.name === 'DriveDB');
-const gbClient = () => String(cfg().gClientId || '').trim() || (typeof GD !== 'undefined' && GD.clientId && !/PEGA_AQUI/.test(GD.clientId) ? GD.clientId : '');
+const gbClient = () => String(cfg().gClientId || '').trim() || (typeof GD !== 'undefined' && GD.clientId && !/^PEGA/.test(GD.clientId) ? GD.clientId : '');
 const gbLive = () => S.gb && S.gb.token && Date.now() < S.gb.exp;
 function gbConectar() {
   const id = gbClient(); if (!id) return Promise.reject(new Error('Falta el ID de cliente de Google. Pégalo abajo, en «ID de cliente de Google», y guárdalo.'));
