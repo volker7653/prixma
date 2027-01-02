@@ -991,7 +991,7 @@ function docHTML(kind, d, titulo) {
   <div style="margin:6px 0;color:#3a3f52">${d.nCliente ? `${TIT[kind]} n.º ${d.nCliente} de este cliente · ` : ''}${extra}</div>
   ${d.descripcion ? `<div class="box" style="white-space:pre-wrap"><b>Descripción del trabajo</b><br>${esc(d.descripcion)}</div>` : ''}
   <table><thead><tr><th class="n">Cant.</th><th>Descripción</th><th class="n">P. unit.${dg ? ' (con ITBMS)' : ''}</th>${fin ? '' : '<th class="n">ITBMS</th>'}<th class="n">Importe${dg ? ' (con ITBMS)' : ''}</th></tr></thead><tbody>${rows}</tbody></table>
-  <div class="tt">${fin ? '' : `<div>Subtotal<span>${sign < 0 ? '-' : ''}${money(d.subtotal + (d.descuento || 0))}</span></div>${d.descuento > 0 ? `<div>Descuento ${d.descPct}%<span>${sign < 0 ? '' : '-'}${money(d.descuento)}</span></div>` : ''}<div>ITBMS<span>${sign < 0 ? '-' : ''}${money(d.itbms)}</span></div>`}<div class="g">Total<span>${sign < 0 ? '-' : ''}${money(d.total)}</span></div>${modo === 'global' ? `<div class="muted small">Incluye ITBMS<span>${sign < 0 ? '-' : ''}${money(d.itbms)}</span></div>` : ''}<div class="g" style="display:none">Total<span>${sign < 0 ? '-' : ''}${money(d.total)}</span></div>${d.devolver > 0 ? `<div>Devolución de dinero al cliente<span>${money(d.devolver)}</span></div>` : ''}${(d.abonos || []).length ? `<div>Abonado<span>${money(abonado(d))}</span></div><div class="g">Saldo pendiente<span>${money(saldoF(d))}</span></div>` : ''}</div>${(d.abonos || []).length ? `<div class="foot"><b>Abonos:</b> ${d.abonos.map(a => fmtDate(a.fecha) + ' ' + money(a.monto)).join(' · ')}</div>` : ''}
+  <div class="tt">${fin ? '' : `<div>Subtotal<span>${sign < 0 ? '-' : ''}${money(d.subtotal + (d.descuento || 0))}</span></div>${d.descuento > 0 ? `<div>Descuento ${d.descPct}%<span>${sign < 0 ? '' : '-'}${money(d.descuento)}</span></div>` : ''}<div>ITBMS<span>${sign < 0 ? '-' : ''}${money(d.itbms)}</span></div>`}<div class="g">Total<span>${sign < 0 ? '-' : ''}${money(d.total)}</span></div>${modo === 'global' ? `<div class="muted small">Incluye ITBMS<span>${sign < 0 ? '-' : ''}${money(d.itbms)}</span></div>` : ''}<div class="g" style="display:none">Total<span>${sign < 0 ? '-' : ''}${money(d.total)}</span></div>${d.devolver > 0 ? `<div>Devolución de dinero al cliente<span>${money(d.devolver)}</span></div>` : ''}${d.numero && ncTotal(d) > 0 ? `<div>Nota de crédito<span>-${money(ncTotal(d))}</span></div>` : ''}${(d.abonos || []).length ? `<div>Abonado<span>${money(abonado(d))}</span></div>` : ''}${(d.abonos || []).length || (d.estadoPago === 'pendiente' && ncTotal(d) > 0) ? `<div class="g">Saldo pendiente<span>${money(saldoF(d))}</span></div>` : ''}</div>${(d.abonos || []).length ? `<div class="foot"><b>Abonos:</b> ${d.abonos.map(a => fmtDate(a.fecha) + ' ' + money(a.monto)).join(' · ')}</div>` : ''}
   ${d.notas ? `<div class="foot"><b>Notas:</b> ${esc(d.notas)}</div>` : ''}<div class="foot">${esc(titulo === 'Orden de proceso' ? c.empresa + ' · Gracias por su preferencia' : c.pie)}</div>${dg ? `<div class="noprint muted small" style="margin-top:10px">Solo para ti (no sale en el PDF ni al imprimir): precio final con ITBMS incluido. Contabilidad registra subtotal ${money(d.subtotal)} + ITBMS ${money(d.itbms)}.</div>` : ''}${kind === 'nota' ? '' : firmaHTML(d, kind, titulo) + (titulo === 'Orden de proceso' ? '' : pieHTML(conPago(kind)))}</div>`;
 }
 function orderHTML(d) {
@@ -1123,7 +1123,16 @@ function makePDF(kind, d, titulo) {
   doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.text('Total', tx, y); doc.text(sign + money(d.total), W - M - 2, y, { align: 'right' });
   doc.setFont('helvetica', 'normal'); doc.setFontSize(9); if (false) { doc.text('Incluye ITBMS ' + sign + money(d.itbms), W - M - 2, y + 4.5, { align: 'right' }); y += 4.5; } y += 10;
   if (d.devolver > 0) { doc.text('Devolución al cliente: ' + money(d.devolver), M, y - 4); }
-  if ((d.abonos || []).length) { doc.text('Abonado', tx, y - 4); doc.text(money(abonado(d)), W - M - 2, y - 4, { align: 'right' }); doc.setFont('helvetica', 'bold'); doc.text('Saldo pendiente', tx, y + 1); doc.text(money(saldoF(d)), W - M - 2, y + 1, { align: 'right' }); doc.setFont('helvetica', 'normal'); y += 8; doc.text('Abonos: ' + d.abonos.map(a => fmtDate(a.fecha) + ' ' + money(a.monto)).join(' · '), M, y); y += 8; }
+  const ncT = d.numero ? ncTotal(d) : 0, abn = (d.abonos || []).length;
+  if (abn || ncT > 0) {
+    const fila = (t, v, dy) => { doc.text(t, tx, y + dy); doc.text(v, W - M - 2, y + dy, { align: 'right' }); };
+    let dy = -4;
+    if (ncT > 0) { fila('Nota de crédito', '-' + money(ncT), dy); dy += 5; }
+    if (abn) { fila('Abonado', money(abonado(d)), dy); dy += 5; }
+    if (abn || d.estadoPago === 'pendiente') { doc.setFont('helvetica', 'bold'); fila('Saldo pendiente', money(saldoF(d)), dy); doc.setFont('helvetica', 'normal'); dy += 5; }
+    y += dy + 2;
+    if (abn) { doc.text('Abonos: ' + d.abonos.map(a => fmtDate(a.fecha) + ' ' + money(a.monto)).join(' · '), M, y); y += 8; }
+  }
   if (d.notas) doc.splitTextToSize('Notas: ' + d.notas, W - 2 * M).forEach(t => { if (y > 280) { doc.addPage(); y = 20; } doc.text(t, M, y); y += 4.2; });
   const pieT = titulo === 'Orden de proceso' ? c.empresa + ' · Gracias por su preferencia' : c.pie;
   if (pieT) { y += 3; if (y > 285) { doc.addPage(); y = 20; } doc.setTextColor(90); doc.text(String(pieT), M, y); y += 2; }
@@ -2892,7 +2901,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) noti
 setInterval(() => notifTick(false), 5 * 60 * 1000);
 Object.assign(A, { notif: () => notifModal(), notifProbar: async () => { if (!notifOK()) return; if (Notification.permission !== 'granted') { const r = await Notification.requestPermission(); if (r !== 'granted') return toast('Sin permiso del navegador para notificar', 'bad'); } const ok = await notifShow('Prixma Art', 'Así se verán tus avisos de pendientes.', { v: 'inicio', tab: '' }, 'prueba'); toast(ok ? 'Notificación enviada' : 'No se pudo mostrar la notificación', ok ? '' : 'bad'); } });
 /* ---- Versión del programa y actualización en línea ---- */
-const APP_VER = '2026.12.31.8';
+const APP_VER = '2027.01.02.1';
 const updOK = () => !inArtifact && (location.protocol === 'https:' || location.hostname === 'localhost') && !!window.fetch;
 let UPD = { nueva: '', ult: 0 };
 function updBar() {
@@ -2958,19 +2967,19 @@ function firmarModal(kind, id) {
 Object.assign(A, { firmar: t => { if (S.modal) closeModal(); firmarModal(t.dataset.kind, t.dataset.id); }, firmaClear: () => { const cv = $('#firmaCv'); if (cv) { cv.getContext('2d').clearRect(0, 0, cv.width, cv.height); window.__firmaDrew = false; } } });
 /* ---- Software: instaladores de servidor y cliente (solo administradores) ---- */
 const SW_REPO = 'https://github.com/volker7653/prixma';
-const SW_DESCARGAS = SW_REPO + '/actions/workflows/construir-ejecutables.yml';
 const SW_RELEASES = SW_REPO + '/releases/latest';
+const SW_URL = { releases: SW_RELEASES, servidor: SW_RELEASES + '/download/Prixma-Servidor-Setup.exe', cliente: SW_RELEASES + '/download/Prixma-Cliente-Setup.exe' };
 VIEWS.software = () => `${head('Software', 'Instaladores para poner Prixma Art en un servidor y en las computadoras de la oficina')}
-<div class="card" style="gap:10px"><h2 style="margin:0">Descargar los instaladores</h2>
-<p class="muted small" style="margin:0">Se abre GitHub. Entra con tu cuenta, abre la ejecución más reciente (la de arriba), baja hasta <b>Artefactos</b> y descarga <b>paquetes</b>. Trae un zip por cada tipo y sistema. Se baja desde una computadora; son unos 450 MB.</p>
-<div class="actions"><button class="btn pri" data-act="swAbrir" data-u="descargas">Descargar instaladores</button><button class="btn" data-act="swAbrir" data-u="releases">Versiones publicadas</button><button class="btn" data-act="swCopiar">Copiar enlace</button></div></div>
+<div class="card" style="gap:10px"><h2 style="margin:0">Descargar para Windows</h2>
+<p class="muted small" style="margin:0">Baja el instalador, ábrelo y sigue los pasos. No necesitas cuenta de GitHub. Descárgalo desde una computadora.</p>
+<div class="actions"><button class="btn pri" data-act="swAbrir" data-u="servidor">Instalador del servidor</button><button class="btn pri" data-act="swAbrir" data-u="cliente">Instalador del cliente</button><button class="btn" data-act="swAbrir" data-u="releases">Linux y otros archivos</button><button class="btn" data-act="swCopiar">Copiar enlace</button></div></div>
 <div class="grid2" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:12px">
 <div class="card" style="gap:6px"><h2 style="margin:0">Servidor</h2><p class="muted small" style="margin:0">Se instala una sola vez en la computadora o servidor que quedará encendido. Guarda la base de datos y hace respaldos diarios solos.</p><p class="small" style="margin:0">Windows: <b>Prixma-servidor-windows-x64.zip</b><br>Linux: <b>Prixma-servidor-linux-x64.zip</b> (o arm64)</p></div>
 <div class="card" style="gap:6px"><h2 style="margin:0">Cliente</h2><p class="muted small" style="margin:0">Va en cada computadora de la oficina. Pide la dirección del servidor una vez y abre Prixma Art en su propia ventana.</p><p class="small" style="margin:0">Windows: <b>Prixma-cliente-windows-x64.zip</b><br>Linux: <b>Prixma-cliente-linux-x64.zip</b></p></div></div>
 <div class="card" style="gap:6px"><b>Versión de la app: ${esc(APP_VER)}</b><p class="muted small" style="margin:0">Cada zip trae su archivo LEEME con los pasos. Los instaladores se vuelven a compilar con cada actualización del programa. El celular no necesita instalador: se usa desde el navegador o instalando la app.</p></div>`;
 Object.assign(A, {
-  swAbrir: t => { const u = t.dataset.u === 'releases' ? SW_RELEASES : SW_DESCARGAS; if (!abrirEnlace(u)) openModal('Enlace de descarga', `<p class="muted small" style="margin:0">Copia este enlace y ábrelo en tu navegador:</p><input readonly value="${esc(u)}" onfocus="this.select()">`, { noFooter: true }); },
-  swCopiar: async () => { try { await navigator.clipboard.writeText(SW_DESCARGAS); toast('Enlace copiado'); } catch (e) { openModal('Enlace de descarga', `<input readonly value="${esc(SW_DESCARGAS)}" onfocus="this.select()">`, { noFooter: true }); } }
+  swAbrir: t => { const u = SW_URL[t.dataset.u]; if (!abrirEnlace(u)) openModal('Enlace de descarga', `<p class="muted small" style="margin:0">Copia este enlace y ábrelo en tu navegador:</p><input readonly value="${esc(u)}" onfocus="this.select()">`, { noFooter: true }); },
+  swCopiar: async () => { try { await navigator.clipboard.writeText(SW_RELEASES); toast('Enlace copiado'); } catch (e) { openModal('Enlace de descarga', `<input readonly value="${esc(SW_RELEASES)}" onfocus="this.select()">`, { noFooter: true }); } }
 });
 /* ---- Vista: automática, computadora o móvil (se recuerda en este dispositivo) ---- */
 function vistaGet() { try { return localStorage.getItem('prixma_vista') || 'auto'; } catch (e) { return 'auto'; } }
