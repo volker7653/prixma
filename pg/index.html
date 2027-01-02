@@ -220,6 +220,11 @@ body:has(#updbar){padding-bottom:72px}
 }
 .noitb th:nth-child(5),.noitb td:nth-child(5){display:none}
 body.sin-itbms .md .f:has(select[name=itbms]){display:none}
+.navbar{display:flex;gap:8px;position:sticky;top:0;z-index:25;background:var(--bg);padding:8px 0}
+.md header .mvolver{margin-left:auto;margin-right:10px}
+@media (max-width:860px){.navbar{top:60px}}
+.app.side-off .navbar{top:60px}
+@media print{.navbar,.mvolver{display:none!important}}
 @media print{.mbar,.scrim{display:none!important}}
 
 /* ===== Selector de vista: computadora / móvil ===== */
@@ -485,7 +490,7 @@ const F = (label, name, val = '', o = {}) => {
 };
 function openModal(title, body, o = {}) {
   S.modal = { onSave: o.onSave };
-  $('#modal-root').innerHTML = `<div class="ov"><div class="md ${o.wide ? 'wide' : ''}" role="dialog" aria-modal="true" aria-label="${esc(title)}"><header><h3>${esc(title)}</h3><button type="button" class="x" data-act="mclose" aria-label="Cerrar">×</button></header><form id="mf"><div class="mb">${body}</div><p class="err" id="merr" hidden></p>${o.noFooter ? '' : `<footer><button type="button" class="btn ghost" data-act="mclose">Cancelar</button><button class="btn pri" type="submit">${o.saveText || 'Guardar'}</button></footer>`}</form></div></div>`;
+  $('#modal-root').innerHTML = `<div class="ov"><div class="md ${o.wide ? 'wide' : ''}" role="dialog" aria-modal="true" aria-label="${esc(title)}"><header><h3>${esc(title)}</h3><button type="button" class="btn sm mvolver noprint" data-act="mclose">← Volver</button><button type="button" class="x" data-act="mclose" aria-label="Cerrar">×</button></header><form id="mf"><div class="mb">${body}</div><p class="err" id="merr" hidden></p>${o.noFooter ? '' : `<footer><button type="button" class="btn ghost" data-act="mclose">Cancelar</button><button class="btn pri" type="submit">${o.saveText || 'Guardar'}</button></footer>`}</form></div></div>`;
   $('#mf').addEventListener('submit', async e => {
     e.preventDefault(); if (!S.modal || !S.modal.onSave) return;
     const btn = e.target.querySelector('button[type=submit]'); if (btn) btn.disabled = true;
@@ -711,6 +716,19 @@ function syncLocks() {
 const lockBadge = (col, id) => { const l = lockedByKey(col + '_' + id); return l ? ` ${badge('En uso: ' + esc(l.nombre), 'warn')}` : ''; };
 function busyDoc(col, id) { const l = lockedByKey(col + '_' + id); if (l) { toast(`${l.nombre} tiene abierto este documento. Espera a que lo cierre.`, 'bad'); return true; } return false; }
 setInterval(() => { if (!S.held || !S.user) return; S.held.forEach(k => { const l = Store.col('locks')[k]; if (l && l.uid === S.user.id) Store.put('locks', k, Object.assign({}, l, { ts: Date.now() })).catch(() => { }); }); }, 90000);
+/* ---- Volver e Inicio: recuerda las pantallas visitadas ---- */
+function anotarRuta() {
+  if (!S.user) { S.hist = []; S.ultima = null; return; }
+  const u = S.ultima;
+  if (u && u !== S.view && !S.volviendo) { S.hist = (S.hist || []).concat(u).slice(-30); }
+  S.ultima = S.view; S.volviendo = false;
+}
+function volver() {
+  if (S.editor) { S.editor = null; S.stale = false; render(); window.scrollTo(0, 0); return; }
+  let v = (S.hist || []).pop(); while (v && (v === S.view || !can(v))) v = S.hist.pop();
+  S.volviendo = true; S.lim = 0; S.view = v || 'inicio'; S.holdRender = false; S.stale = false; render(); window.scrollTo(0, 0);
+}
+const navBar = () => `<div class="navbar noprint"><button type="button" class="btn" data-act="volver">← Volver</button><button type="button" class="btn" data-act="go" data-v="inicio">Inicio</button></div>`;
 function render() {
   syncLocks();
   const root = $('#app');
@@ -728,15 +746,16 @@ function render() {
     root.innerHTML = authHTML(first); S.drawn = key; bindAuth(first); return;
   }
   if (!can(S.view)) S.view = 'inicio';
+  anotarRuta();
   const c = cfg();
   const nav = NAV.map(([g, items]) => { const its = items.filter(([v]) => can(v)); if (!its.length) return ''; const op = navAbierto(g, its); return `<details class="ng" data-g="${esc(g)}"${op ? ' open' : ''}><summary>${g}<small>${its.length}</small></summary>` + its.map(([v, t]) => `<button type="button" data-act="go" data-v="${v}" ${S.view === v ? 'aria-current="page"' : ''}>${t}</button>`).join('') + '</details>'; }).join('');
   if (S.view === 'inicio') { root.innerHTML = VIEWS.inicio(); S.drawn = 'app'; setTimeout(gbRecordar, 2500); setTimeout(iconsSync, 1200); try { document.title = c.empresa || 'Prixma Art'; } catch (e) { } setTimeout(autoBackup, 1500); setTimeout(moverVencidas, 3500); return; }
   const vt = (NAV.flatMap(g => g[1]).find(x => x[0] === S.view) || [0, ''])[1];
-  root.innerHTML = `<div class="app${S.menuOpen ? ' menu-open' : ''}${sideOff() ? ' side-off' : ''}"><div class="mbar">${vistaBtn()}<button type="button" class="btn" data-act="menu" aria-label="Abrir menú">☰</button><b>${esc(vt)}</b><button type="button" class="btn sm" data-act="go" data-v="inicio">Inicio</button></div><div class="scrim" data-act="menu"></div><aside class="side"><div class="vside">${vistaBtn()}<button type="button" class="btn sm sideoff" data-act="sideToggle" title="Ocultar el menú lateral" aria-label="Ocultar el menú lateral">⇤</button></div><div style="display:flex;flex-direction:column;gap:8px">${logoImg('logo-side')}<div class="brand" style="padding:0 4px"><div><b>${esc(c.sistema)}</b><small>${esc(c.empresa)}</small></div></div></div>
+  root.innerHTML = `<div class="app${S.menuOpen ? ' menu-open' : ''}${sideOff() ? ' side-off' : ''}"><div class="mbar">${vistaBtn()}<button type="button" class="btn" data-act="menu" aria-label="Abrir menú">☰</button><b>${esc(vt)}</b></div><div class="scrim" data-act="menu"></div><aside class="side"><div class="vside">${vistaBtn()}<button type="button" class="btn sm sideoff" data-act="sideToggle" title="Ocultar el menú lateral" aria-label="Ocultar el menú lateral">⇤</button></div><div style="display:flex;flex-direction:column;gap:8px">${logoImg('logo-side')}<div class="brand" style="padding:0 4px"><div><b>${esc(c.sistema)}</b><small>${esc(c.empresa)}</small></div></div></div>
   <nav class="nav" aria-label="Secciones">${nav}</nav>
   <div class="who"><div><b>${esc(S.user.nombre)}</b>${ROLES[S.user.rol]}</div><div class="row"><button type="button" data-act="myPw">Contraseña</button>${instBtn('')}<button type="button" data-act="logout">Salir</button></div>
   <span class="net ${Store.db ? '' : 'loc'}">${Store.db ? 'En línea · compartido' : 'Local · solo este equipo'}</span>${S.noPersist ? '<span class="small" style="color:var(--p2)">No se puede guardar en este navegador.</span>' : ''}${S.slow ? '<span class="small" style="color:var(--p2)">Conexión lenta: los datos pueden estar desactualizados.</span>' : ''}</div></aside>
-  <main class="main" id="main">${VIEWS[S.view]()}</main></div>`;
+  <main class="main" id="main">${navBar()}${VIEWS[S.view]()}</main></div>`;
   S.drawn = 'app'; setTimeout(gbRecordar, 2500); setTimeout(iconsSync, 1200); try { document.title = c.empresa || 'Prixma Art'; } catch (e) { }
   if (AFTER[S.view]) AFTER[S.view]();
 }
@@ -2500,7 +2519,7 @@ const A = {
   go: t => { S.lim = 0; S.view = t.dataset.v; if (t.dataset.tab) S.tab[t.dataset.v] = t.dataset.tab; S.holdRender = false; S.editor = null; S.stale = false; render(); window.scrollTo(0, 0); },
   tab: t => { S.lim = 0; S.tab[t.dataset.v] = t.dataset.k; S.holdRender = false; render(); },
   mclose: () => closeModal(),
-  logout: () => logout(),
+  logout: () => { S.hist = []; S.ultima = null; logout(); }, volver: () => volver(),
   myPw: () => openModal('Cambiar mi contraseña', `${F('Contraseña actual', 'cur', '', { type: 'password', req: 1, attr: 'autocomplete="current-password"' })}${F('Contraseña nueva', 'nw', '', { type: 'password', req: 1, attr: 'autocomplete="new-password"' })}`, { onSave: async d => { const u = Store.col('users')[S.user.id]; if ((await hashPw(d.cur, u.salt)) !== u.hash) throw new Error('La contraseña actual no es correcta.'); if (d.nw.length < 6) throw new Error('Mínimo 6 caracteres.'); const o = cl(u); o.salt = uid() + uid(); o.hash = await hashPw(d.nw, o.salt); await Store.put('users', S.user.id, o); toast('Contraseña actualizada'); } }),
   cliEstado: async t => { const id = t.dataset.id, c = Store.col('clientes')[id]; const rows = [['Factura', 'Fecha', 'Total', 'Abonado', 'Notas de crédito', 'Saldo']]; porCobrar().filter(f => f.clienteId === id).sort((a, b) => a.fecha.localeCompare(b.fecha)).forEach(f => rows.push([f.numero, f.fecha, f.total, abonado(f), ncTotal(f), saldoF(f)])); rows.push([]); rows.push(['Saldo total', '', '', '', '', r2(rows.slice(1).reduce((a, r) => a + (r[5] || 0), 0))]); await saveCSV(`estado-cuenta-${slug(c.nombre) || 'cliente'}-${today()}.csv`, rows, 'driveClientes'); },
   newCli: () => cliModal(null), editCli: async t => { if (!(await lockTake('clientes', t.dataset.id))) return; S.modalLock = 'clientes_' + t.dataset.id; cliModal(t.dataset.id); }, cliHist: t => cliHist(t.dataset.id),
@@ -2914,7 +2933,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) noti
 setInterval(() => notifTick(false), 5 * 60 * 1000);
 Object.assign(A, { notif: () => notifModal(), notifProbar: async () => { if (!notifOK()) return; if (Notification.permission !== 'granted') { const r = await Notification.requestPermission(); if (r !== 'granted') return toast('Sin permiso del navegador para notificar', 'bad'); } const ok = await notifShow('Prixma Art', 'Así se verán tus avisos de pendientes.', { v: 'inicio', tab: '' }, 'prueba'); toast(ok ? 'Notificación enviada' : 'No se pudo mostrar la notificación', ok ? '' : 'bad'); } });
 /* ---- Versión del programa y actualización en línea ---- */
-const APP_VER = '2027.01.02.2';
+const APP_VER = '2027.01.02.3';
 const updOK = () => !inArtifact && (location.protocol === 'https:' || location.hostname === 'localhost') && !!window.fetch;
 let UPD = { nueva: '', ult: 0 };
 function updBar() {
